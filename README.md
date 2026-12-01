@@ -209,6 +209,8 @@ The validation workflow uses Linux and Python 3.12. On a machine without a graph
 
 The repository includes a [Python ISA skill](.claude/skills/instance-space-analysis/SKILL.md) for AI assistants. It covers data checks, option choices, stage interpretation, evaluation limits, and Python workflows. Its implementation guidance applies to this package. Verify MATLAB option names and behavior against the MATLAB toolkit when using that implementation.
 
+Six further skills in `.claude/skills/` cover the steps around a build: `feature-proposal` proposes new instance features and audits an existing set, `feature-recovery` works out what an existing feature column measures and reproduces it, `performance-thresholds` chooses and justifies the good-performance threshold, `instance-space-interpretation` reads a built space and writes it up, `instance-space-improvement` decides what to change about a built space, and `instance-generation` produces new instances at targets chosen in it. Each is a `SKILL.md` with optional `references/` and `scripts/`; the scripts are Python and use this package where they need it.
+
 ## Develop
 
 Install the locked development environment with Python 3.12 and Poetry 2.3.3:

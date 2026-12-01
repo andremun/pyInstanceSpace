@@ -72,6 +72,8 @@ A fixed seed does not guarantee identical optimizer paths or floating-point resu
 
 The repository includes a [Python ISA skill](https://github.com/andremun/pyInstanceSpace/blob/main/.claude/skills/instance-space-analysis/SKILL.md) for AI assistants. It covers data checks, option choices, stage interpretation, and evaluation limits. Its implementation guidance applies to this Python package.
 
+Six further skills in the repository's `.claude/skills/` cover the steps around a build: `feature-proposal` proposes new instance features and audits an existing set, `feature-recovery` works out what an existing feature column measures and reproduces it, `performance-thresholds` chooses and justifies the good-performance threshold, `instance-space-interpretation` reads a built space and writes it up, `instance-space-improvement` decides what to change about a built space, and `instance-generation` produces new instances at targets chosen in it.
+
 ## Methodology
 
 - Smith-Miles, K. and Muñoz, M. A. (2023). Instance Space Analysis for Algorithm Testing: Methodology and Software Tools. *ACM Computing Surveys*, 55(12), Article 255. [DOI](https://doi.org/10.1145/3572895).
