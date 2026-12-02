@@ -189,8 +189,8 @@ all.
    correlation at all. Any binary column whose minority is under a quarter of
    the rows lands here, which includes the one described above. The idea can
    still be a good one — what has to change is either `bound.flag`,
-   which turns the bounding off, or the definition, so that the middle half of
-   the column is not one value.
+   which turns the bounding off (the script's `--no-bound`), or the
+   definition, so that the middle half of the column is not one value.
 2. **Correlation with the performance values.** This is the check SIFTED
    itself applies, so it decides whether the feature survives selection at
    all — which means reproducing what SIFTED does rather than improving on
@@ -279,9 +279,11 @@ python scripts/evaluate.py --features proposed.csv --performance perf.csv \
 ```
 
 Each file has the instance id in its first column and one feature (or, in
-the performance file, one algorithm) in each numeric column after it.
-Against a built space, pass the values in its `perf` and `sifted` options
-rather than relying on the defaults.
+the performance file, one algorithm) in each numeric column after it; a
+`feature_` or `algo_` prefix is dropped, as `Metadata` drops it.
+Against a built space, pass the values in its `perf` and `sifted` options,
+and `--no-preproc`, `--no-bound` or `--no-norm` where its `auto.preproc`,
+`bound.flag` or `norm.flag` is off, rather than relying on the defaults.
 
 ## Output
 

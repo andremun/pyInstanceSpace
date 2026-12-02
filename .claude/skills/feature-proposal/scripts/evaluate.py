@@ -5,17 +5,18 @@
 
     python evaluate.py --features proposed.csv --performance perf.csv \
         [--existing current.csv] [--objective min] [--good rel:0.05] \
-        [--rho 0.1] [--pval 0.05]
+        [--rho 0.1] [--pval 0.05] [--no-preproc] [--no-bound] [--no-norm]
 
 CSV shape: first column is the instance id; any further non-numeric column is
 ignored; every numeric column is a feature (or, in the performance file, an
-algorithm). Ids must match across files.
+algorithm). Ids must match across files. A feature_ or algo_ prefix is dropped
+from the names, as instancespace/data/metadata.py drops it.
 
 The correlation check reproduces SIFTED's own filter, which is what decides
 whether a candidate survives selection, so it runs Pearson on PRELIM-processed
 values and takes its thresholds from the toolkit's own defaults. Against a built space,
-read that space's model.opts.sifted and pass its rho and pval here instead of
-trusting the defaults -- the run may have set them differently.
+read that space's sifted, auto.preproc, bound.flag and norm.flag options and pass
+them here instead of trusting the defaults -- the run may have set them differently.
 
 To audit a feature set rather than screen candidates against one, pass the set
 itself as --features and leave --existing off. The degeneracy, correlation and
@@ -51,6 +52,14 @@ _NEAR_CONSTANT = 0.90  # share of rows at the modal value that earns a WARN
 def lab(name: str, w: int = 28) -> str:
     """Feature names run long; keep the tail, which is what distinguishes them."""
     return name if len(name) <= w else ".." + name[-(w - 2) :]
+
+
+def drop_prefix(names: list[str], prefix: str) -> list[str]:
+    """Drop a feature_ / algo_ prefix, ignoring case, as metadata.py does."""
+    n = len(prefix)
+    return [
+        c[n:] if c.casefold().startswith(prefix) and len(c) > n else c for c in names
+    ]
 
 
 def read_csv(path: str) -> tuple[list[str], list[str], NDArray[np.float64]]:
@@ -106,15 +115,24 @@ def zscore(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return np.asarray((x - mu) / (sigma if sigma else 1.0), dtype=float)
 
 
-def prelim_features(x: NDArray[np.float64]) -> NDArray[np.float64]:
+def prelim_features(
+    x: NDArray[np.float64],
+    *,
+    bound: bool = True,
+    norm: bool = True,
+) -> NDArray[np.float64]:
     """Process feature columns the way PRELIM does.
 
     PRELIM's feature path: bound at median +/- 5*IQR, shift each column to a
-    minimum of 1, Box-Cox, z-score. NaNs are left in place throughout.
+    minimum of 1, Box-Cox, z-score. NaNs are left in place throughout. bound and
+    norm are auto.preproc and bound.flag, and auto.preproc and norm.flag.
     """
-    med = np.nanmedian(x, 0)
-    iqr = stats.iqr(x, axis=0, interpolation="midpoint", nan_policy="omit")
-    x = np.clip(x, med - IQR_MULTIPLIER * iqr, med + IQR_MULTIPLIER * iqr)
+    if bound:
+        med = np.nanmedian(x, 0)
+        iqr = stats.iqr(x, axis=0, interpolation="midpoint", nan_policy="omit")
+        x = np.clip(x, med - IQR_MULTIPLIER * iqr, med + IQR_MULTIPLIER * iqr)
+    if not norm:
+        return x
     x = x - np.nanmin(x, 0) + 1.0
     out = np.full_like(x, np.nan)
     for j in range(x.shape[1]):
@@ -125,12 +143,19 @@ def prelim_features(x: NDArray[np.float64]) -> NDArray[np.float64]:
     return out
 
 
-def prelim_performance(y_perf: NDArray[np.float64]) -> NDArray[np.float64]:
+def prelim_performance(
+    y_perf: NDArray[np.float64],
+    *,
+    norm: bool = True,
+) -> NDArray[np.float64]:
     """Process performance columns the way PRELIM does.
 
     PRELIM's performance path. The shift is one global minimum over the whole
-    matrix, not one per algorithm, and it adds eps rather than 1.
+    matrix, not one per algorithm, and it adds eps rather than 1. With norm off
+    (auto.preproc or norm.flag false) PRELIM leaves performance as it is.
     """
+    if not norm:
+        return y_perf
     y_perf = (y_perf - np.nanmin(y_perf)) + np.finfo(float).eps
     out = np.full_like(y_perf, np.nan)
     for k in range(y_perf.shape[1]):
@@ -262,10 +287,27 @@ def main() -> None:  # noqa: PLR0912
         help="sifted.seed, or general.seed where that is unset: the seed SIFTED "
         "clusters with",
     )
+    for flag, what in (
+        ("preproc", "auto.preproc: run PRELIM's feature processing at all"),
+        ("bound", "bound.flag: clip features at median +/- 5*IQR"),
+        ("norm", "norm.flag: Box-Cox and z-score features and performance"),
+    ):
+        ap.add_argument(
+            f"--{flag}",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help=f"{what} (default on, from instancespace/data/default_options.py)",
+        )
     a = ap.parse_args()
+    # PRELIM bounds and normalises only when it pre-processes at all
+    # (stages/prelim.py:975 and :994), so a zero IQR is fatal only then.
+    bounding = a.preproc and a.bound
+    normalising = a.preproc and a.norm
 
     ids, names, feat_raw = read_csv(a.features)
     pids, algos, perf_raw = read_csv(a.performance)
+    names = drop_prefix(names, "feature_")
+    algos = drop_prefix(algos, "algo_")
     perf_raw = align(ids, pids, perf_raw, a.performance)
     n, m = feat_raw.shape
     n_algos = len(algos)
@@ -298,6 +340,10 @@ def main() -> None:  # noqa: PLR0912
         f"good rule: {kind} {val:g}, objective {a.objective}; "
         f"the correlation target is the "
         f"{'raw performance' if kind == 'abs' else 'deficit from the best'}",
+    )
+    print(
+        f"preprocessing: auto {str(a.preproc).lower()}, bound "
+        f"{str(a.bound).lower()}, norm {str(a.norm).lower()}",
     )
     print(
         "  good rate: "
@@ -352,7 +398,7 @@ def main() -> None:  # noqa: PLR0912
         elif nan >= NAN_THRESHOLD:
             alive[j] = False
             note = f"  FAIL missing >= {NAN_THRESHOLD:.0%}, preprocessing would drop it"
-        elif iqr0:
+        elif iqr0 and bounding:
             alive[j] = False
             minority = f"{len(obs) - counts.max():9d}"
             note = "  FAIL zero IQR, PRELIM's bounding collapses it to a constant"
@@ -367,20 +413,26 @@ def main() -> None:  # noqa: PLR0912
         "costs is\n  sample size, since the correlation rests on the minority rows "
         "alone.",
     )
-    print(
-        "  A zero IQR is different and is fatal as the pipeline is configured: the "
-        "middle 50%\n  of the column is a single value, so median +/- 5*IQR has zero "
-        "width and PRELIM's\n  bounding step (stages/prelim.py:778-781) clips every "
-        "row to "
-        "that value. SIFTED then sees a\n  constant column, scores it 0 "
-        "(stages/sifted.py:785) and drops it. Any binary column\n  whose minority is "
-        "under a quarter of the rows lands here. To keep such a feature,\n  set "
-        "bound.flag false, or redefine it so the middle 50% is not one value.\n",
-    )
+    if bounding:
+        print(
+            "  A zero IQR is different and is fatal as the pipeline is configured: "
+            "the middle 50%\n  of the column is a single value, so median +/- 5*IQR "
+            "has zero width and PRELIM's\n  bounding step (stages/prelim.py:778-781) "
+            "clips every row to that value. SIFTED then sees a\n  constant column, "
+            "scores it 0 (stages/sifted.py:785) and drops it. Any binary column\n  "
+            "whose minority is under a quarter of the rows lands here. To keep such a "
+            "feature,\n  set bound.flag false, or redefine it so the middle 50% is not "
+            "one value.\n",
+        )
+    else:
+        print(
+            "  Bounding is off, so a zero IQR is not fatal here: PRELIM leaves the "
+            "column as it is.\n",
+        )
 
     # ---- reject 2: SIFTED's correlation filter ------------------------------
-    feat = prelim_features(feat_raw)
-    y_proc = prelim_performance(y_perf)
+    feat = prelim_features(feat_raw, bound=bounding, norm=normalising)
+    y_proc = prelim_performance(y_perf, norm=normalising)
     r_mat = np.zeros((m, n_algos))
     p_mat = np.ones((m, n_algos))
     for j in range(m):
@@ -479,7 +531,12 @@ def main() -> None:  # noqa: PLR0912
     enames: list[str] = []
     if a.existing:
         eids, enames, exist_raw = read_csv(a.existing)
-        exist = prelim_features(align(ids, eids, exist_raw, a.existing))
+        enames = drop_prefix(enames, "feature_")
+        exist = prelim_features(
+            align(ids, eids, exist_raw, a.existing),
+            bound=bounding,
+            norm=normalising,
+        )
         overlap = {
             f: max(
                 (
