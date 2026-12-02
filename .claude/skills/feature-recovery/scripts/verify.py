@@ -426,7 +426,13 @@ def main() -> None:  # noqa: PLR0912
             sys.exit(f"{a.defs} must define {need}")
 
     with Path(a.features).open() as fh:
-        rows = list(csv.DictReader(fh))
+        # A line of nothing but delimiters, as spreadsheets export below the
+        # data, has no id to look up; skip it.
+        rows = [
+            r
+            for r in csv.DictReader(fh)
+            if any((v or "").strip() for k, v in r.items() if k is not None)
+        ]
     if not rows:
         sys.exit(f"{a.features} has no data rows")
     idcol = a.id_col or next(iter(rows[0]))

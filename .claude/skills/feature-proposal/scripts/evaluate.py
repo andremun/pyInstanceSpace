@@ -64,8 +64,24 @@ def drop_prefix(names: list[str], prefix: str) -> list[str]:
 
 def read_csv(path: str) -> tuple[list[str], list[str], NDArray[np.float64]]:
     """Read an id column plus every numeric column, as an id list, names, matrix."""
+    rows: list[dict[str, str]] = []
+    empty: list[int] = []
     with Path(path).open() as fh:
-        rows = list(csv.DictReader(fh))
+        reader = csv.DictReader(fh)
+        for r in reader:
+            if any((v or "").strip() for k, v in r.items() if k is not None):
+                rows.append(r)
+            else:
+                empty.append(reader.line_num)
+    # A line of nothing but delimiters, as spreadsheets export below the data,
+    # is read by the package as an instance with no name and every value
+    # missing, so say so rather than skip it.
+    if empty:
+        sys.exit(
+            f"{path}: line(s) {', '.join(map(str, empty[:5]))} have every cell "
+            "empty. pyInstanceSpace reads such a line as an instance with no "
+            "name and every value missing. Delete those lines.",
+        )
     if not rows:
         sys.exit(f"{path}: empty")
     cols = list(rows[0])

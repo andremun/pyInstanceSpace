@@ -104,6 +104,16 @@ def _read_algo_columns(
 ) -> tuple[NDArray[np.float64], list[str], NDArray[np.str_] | None]:
     """Pull the algo_* columns (and any Source column) out of an ISA CSV."""
     df = pd.read_csv(csv_path)
+    # A line of nothing but delimiters, as spreadsheets export below the data,
+    # is read by the package as an instance with no name and every value
+    # missing, so say so rather than skip it.
+    n_empty = int(df.isna().all(axis=1).sum())
+    if n_empty:
+        raise ValueError(
+            f"{csv_path}: {n_empty} line(s) have every cell empty. pyInstanceSpace "
+            "reads such a line as an instance with no name and every value "
+            "missing. Delete those lines.",
+        )
     algo_cols = [c for c in df.columns if str(c).lower().startswith("algo_")]
     if not algo_cols:
         raise ValueError(f'No columns starting with "algo_" found in {csv_path}.')
