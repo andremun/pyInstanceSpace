@@ -220,12 +220,11 @@ def sifted_clusters(
     The same z-scored KMeans as select_features_by_clustering, with the same
     settings and the same random state. SIFTED's generator has already drawn
     once for each cluster count evaluate_cluster tries, 3 to n - 1, before it
-    draws the one used here (stages/sifted.py:670-672). Missing values, which
-    the package does not expect at this point, take the column mean.
+    draws the one used here (stages/sifted.py:670-672). Every column is complete
+    by now: one with a missing value failed the degeneracy check.
     """
     from sklearn.cluster import KMeans
 
-    mat = np.where(np.isnan(mat), np.nanmean(mat, 0, keepdims=True), mat)
     std = mat.std(0, keepdims=True)
     z = ((mat - mat.mean(0, keepdims=True)) / np.where(std == 0, 1.0, std)).T
     rng = np.random.default_rng(seed)
@@ -383,6 +382,7 @@ def main() -> None:  # noqa: PLR0912
         f"{'minority':>9s}",
     )
     alive = np.ones(m, bool)
+    incomplete = np.zeros(m, bool)
     for j, f in enumerate(names):
         v = feat_raw[:, j]
         obs = v[~np.isnan(v)]
@@ -398,6 +398,15 @@ def main() -> None:  # noqa: PLR0912
         elif nan >= NAN_THRESHOLD:
             alive[j] = False
             note = f"  FAIL missing >= {NAN_THRESHOLD:.0%}, preprocessing would drop it"
+        elif not np.isfinite(v).all():
+            # Below the cut preprocessing keeps the column, and the build fails.
+            alive[j] = False
+            incomplete[j] = True
+            bad = np.flatnonzero(~np.isfinite(v))
+            eg = ", ".join(ids[i] for i in bad[:3])
+            note = (
+                f"  FAIL {len(bad)} missing or infinite, so the build stops, e.g. {eg}"
+            )
         elif iqr0 and bounding:
             alive[j] = False
             minority = f"{len(obs) - counts.max():9d}"
@@ -413,6 +422,17 @@ def main() -> None:  # noqa: PLR0912
         "costs is\n  sample size, since the correlation rests on the minority rows "
         "alone.",
     )
+    if incomplete.any():
+        print(
+            f"  A column missing on fewer rows than the {NAN_THRESHOLD:.0%} cut is "
+            "worse off than one above it.\n"
+            "  Preprocessing keeps it, but training features must be complete\n"
+            "  (docs_site/src/metadata-format.md): a NaN stops the build at SIFTED's "
+            "KMeans, and\n"
+            "  an infinite value at loading. Fill those values in, or redefine the "
+            "feature so\n"
+            "  every instance has one.",
+        )
     if bounding:
         print(
             "  A zero IQR is different and is fatal as the pipeline is configured: "
@@ -431,6 +451,9 @@ def main() -> None:  # noqa: PLR0912
         )
 
     # ---- reject 2: SIFTED's correlation filter ------------------------------
+    # A column that failed above for an infinite value is still shown below; as
+    # a gap, not as inf, which the Box-Cox fit cannot take.
+    feat_raw[np.isinf(feat_raw)] = np.nan
     feat = prelim_features(feat_raw, bound=bounding, norm=normalising)
     y_proc = prelim_performance(y_perf, norm=normalising)
     r_mat = np.zeros((m, n_algos))
@@ -532,11 +555,28 @@ def main() -> None:  # noqa: PLR0912
     if a.existing:
         eids, enames, exist_raw = read_csv(a.existing)
         enames = drop_prefix(enames, "feature_")
-        exist = prelim_features(
-            align(ids, eids, exist_raw, a.existing),
-            bound=bounding,
-            norm=normalising,
-        )
+        exist_raw = align(ids, eids, exist_raw, a.existing)
+        # Preprocessing drops an existing column at or above the cut, and the build
+        # fails on one with any other gap, so neither reaches SIFTED. Leave both out.
+        dropped = np.isnan(exist_raw).mean(0) >= NAN_THRESHOLD
+        stops = ~dropped & ~np.isfinite(exist_raw).all(0)
+        if dropped.any():
+            print(
+                f"  existing features preprocessing would drop (>= {NAN_THRESHOLD:.0%} "
+                "missing), left out: "
+                + ", ".join(e for e, k in zip(enames, dropped) if k),
+            )
+        if stops.any():
+            print(
+                "  existing features with missing or infinite values, left out. As "
+                "they stand\n  the build would fail: "
+                + ", ".join(e for e, k in zip(enames, stops) if k),
+            )
+        keep = ~(dropped | stops)
+        if not keep.any():
+            sys.exit(f"{a.existing}: no existing feature is complete enough to compare")
+        enames = [e for e, k in zip(enames, keep) if k]
+        exist = prelim_features(exist_raw[:, keep], bound=bounding, norm=normalising)
         overlap = {
             f: max(
                 (
@@ -641,10 +681,8 @@ def main() -> None:  # noqa: PLR0912
 
     if exist is not None:
         try:
-            from sklearn.impute import SimpleImputer  # type: ignore[import-untyped]
             from sklearn.linear_model import LogisticRegression
             from sklearn.model_selection import StratifiedKFold, cross_val_score
-            from sklearn.pipeline import make_pipeline  # type: ignore[import-untyped]
         except ImportError:
             print("  (scikit-learn absent; skipping incremental value)\n")
             return
@@ -653,7 +691,7 @@ def main() -> None:  # noqa: PLR0912
         cv = StratifiedKFold(5, shuffle=True, random_state=0)
 
         def mk() -> Any:  # noqa: ANN401
-            return make_pipeline(SimpleImputer(), LogisticRegression(max_iter=5000))
+            return LogisticRegression(max_iter=5000)
 
         print(
             "== rank: incremental value, 5-fold CV AUC, existing vs existing + "

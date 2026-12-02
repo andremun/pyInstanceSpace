@@ -171,13 +171,17 @@ good — that is Rank's job. These only remove candidates that cannot work at
 all.
 
 1. **Degeneracy.** Drop a constant column — it carries no information — and
-   note that at or above `prelim.nan_threshold`, 20% missing by default,
-   the pipeline drops the column for you whatever you think of it. A
-   near-constant column is a warning, not a rejection: a feature that is 1 on
-   exactly the instances one algorithm handles and 0 elsewhere is near-constant
-   and perfect. Usually what the imbalance costs is sample size, since the
-   correlation rests on the minority rows alone, so take it to the correlation
-   check rather than discarding it here.
+   note that at or above `prelim.nan_threshold`, 20% missing by default, the
+   pipeline drops the column for you whatever you think of it. Below that
+   cut a missing value is fatal another way: preprocessing keeps the column,
+   but training features must be complete, so the build fails, at SIFTED's
+   clustering for a missing value and at loading for an infinite one. Fill
+   the gaps, or redefine the feature so every instance has a value. A
+   near-constant column is a warning, not a rejection: a feature that is 1
+   on exactly the instances one algorithm handles and 0 elsewhere is
+   near-constant and perfect. Usually what the imbalance costs is sample
+   size, since the correlation rests on the minority rows alone, so take it
+   to the correlation check rather than discarding it here.
 
    One kind of imbalance costs more than that, and a binary feature walks
    straight into it, so check the interquartile range as well. If the middle
