@@ -47,6 +47,11 @@ def decimals(s: str) -> int | None:
     return None if "e" in s.lower() else (len(s.split(".")[1]) if "." in s else 0)
 
 
+def is_missing(s: str) -> bool:
+    """Whether a CSV cell is a missing value: empty, or NaN spelled out."""
+    return s.strip() == "" or s.strip().lower().lstrip("+-") == "nan"
+
+
 def numeric(s: str) -> bool:
     """Whether a CSV cell parses as a number."""
     try:
@@ -255,11 +260,17 @@ def value_lane(
     idx: Iterable[int],
     c: str,
 ) -> list[int] | None:
-    """Rows of `idx` ordered ends-first by column c, or None if c is not numeric."""
+    """Rows of `idx` ordered ends-first by column c, or None if c is not numeric.
+
+    Missing cells have no place in the order, so they are left out of it.
+    """
     try:
-        vals = {i: float(rows[i][c]) for i in idx}
+        vals = {i: float(rows[i][c]) for i in idx if not is_missing(rows[i][c])}
     except (ValueError, KeyError):
         return None
+    if not vals:
+        return None
+    idx = list(vals)
     order = sorted(idx, key=lambda i: vals[i])
     return [order[p] for p in bisect_order(len(order))]
 
@@ -432,7 +443,9 @@ def main() -> None:  # noqa: PLR0912
     # Whether each column varies over the *whole* CSV, recorded before any
     # subsetting: a column that is flat only because the sample is small must
     # not be reported as CONSTANT, which in this skill means unidentifiable.
-    varies = {c: len({r[c] for r in rows}) > 1 for c in cols}
+    varies = {
+        c: len({r[c].strip() for r in rows if not is_missing(r[c])}) > 1 for c in cols
+    }
     full_rows = rows
 
     # Sample against the columns actually being verified, so the spread is over
@@ -500,7 +513,18 @@ def main() -> None:  # noqa: PLR0912
     for c in cols:
         if c not in mod.DEFINITIONS:
             continue
-        s = [rows[i][c].strip() for i in keep]
+        s_all = [rows[i][c].strip() for i in keep]
+        # A missing cell (empty or NaN) is legitimate in a raw column: the original
+        # code gave no value there. Score the observed rows and say how many were
+        # not.
+        obs = [k for k, x in enumerate(s_all) if not is_missing(x)]
+        if not obs:
+            fail(c, "every cell in the column is missing")
+            continue
+        s = [s_all[k] for k in obs]
+        col_kids = [kids[k] for k in obs]
+        n_miss = len(s_all) - len(obs)
+        miss_note = f"  [{n_miss} missing, not scored]" if n_miss else ""
         try:
             y = np.array([float(x) for x in s])
         except ValueError:
@@ -508,7 +532,7 @@ def main() -> None:  # noqa: PLR0912
             fail(c, f"{len(bad_cells)} non-numeric cell(s), e.g. {bad_cells[:3]}")
             continue
         if not np.all(np.isfinite(y)):
-            # NaN/inf parse cleanly and would then silently poison every
+            # inf parses cleanly and would then silently poison every
             # comparison, so stop here rather than report a meaningless verdict.
             fail(c, f"{int((~np.isfinite(y)).sum())} non-finite cell(s) in the column")
             continue
@@ -516,7 +540,7 @@ def main() -> None:  # noqa: PLR0912
         tol = tolerances(s, is_int)
         t0 = time.perf_counter()
         try:
-            v = np.array([float(mod.DEFINITIONS[c](objs[i])) for i in kids])
+            v = np.array([float(mod.DEFINITIONS[c](objs[i])) for i in col_kids])
         except Exception as e:
             fail(c, f"{type(e).__name__}: {e}")
             continue
@@ -525,11 +549,14 @@ def main() -> None:  # noqa: PLR0912
             if picked and varies.get(c):
                 print(
                     f"{c:<52} FLAT        constant in this sample but not in the "
-                    f"column; raise --sample to score it",
+                    f"column; raise --sample to score it{miss_note}",
                 )
                 tally["FLAT"] = tally.get("FLAT", 0) + 1
                 continue
-            print(f"{c:<52} CONSTANT    column never varies; any constant matches it")
+            print(
+                f"{c:<52} CONSTANT    column never varies; any constant matches "
+                f"it{miss_note}",
+            )
             tally["CONSTANT"] = tally.get("CONSTANT", 0) + 1
             continue
         verdict, note, bad = diagnose(y, v, tol)
@@ -537,9 +564,9 @@ def main() -> None:  # noqa: PLR0912
         if verdict in ("EXACT", "EXACT~", "EXACT~f32") and a.quiet:
             continue
         secs = f"  [{clock[c]:.1f}s]" if clock[c] >= 1.0 else ""
-        print(f"{c:<52} {verdict:<11} {note}{secs}")
+        print(f"{c:<52} {verdict:<11} {note}{secs}{miss_note}")
         if bad is not None and verdict != "NO MATCH":
-            print(structured(bad, kids, y, v))
+            print(structured(bad, col_kids, y, v))
 
     print("\n" + "  ".join(f"{k}: {v}" for k, v in sorted(tally.items())))
     if undefined:
