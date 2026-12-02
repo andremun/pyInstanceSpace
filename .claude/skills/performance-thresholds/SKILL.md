@@ -47,7 +47,7 @@ Python they are the fields of `PerformanceOptions`:
 | `epsilon` | The threshold value. Metric units when absolute; a *fraction* of the best when relative (`0.05` = within 5%). |
 
 Every recommendation sets all three knobs explicitly rather than
-relying on the defaults (*Pipeline defaults* in
+relying on the defaults (`references/defaults.md` in
 `instance-space-interpretation`). An existing space's threshold is
 read from its own `model.opts.perf`, never assumed from a default.
 

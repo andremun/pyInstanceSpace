@@ -129,7 +129,7 @@ and every stage's output. The CSVs and PNGs are convenience only;
 `model.save_graphs(directory)` regenerates the figures from the model.
 
 **With only the exported CSVs and PNGs**, nearly all of that survives —
-*Where everything lives* names the file for each one. Two things the user
+`references/where-things-live.md` names the file for each one. Two things the user
 would have to supply do not, so both move onto the list you ask about:
 
 - **The settings.** `model.opts` is written to no CSV, so the
@@ -178,64 +178,21 @@ instead of substituting something weaker.
 
 ## Where everything lives
 
-| What you want | In the model | In an export |
-|---|---|---|
-| Settings actually used | `model.opts` | — (`options.json`, if the run kept it) |
-| Instance / feature / algorithm names | `model.data.inst_labels` / `.feat_labels` / `.algo_labels` | the row and column headers of any export |
-| Raw feature values | `model.data.x_raw` | `feature_raw.csv` |
-| Feature values used by the pipeline | `model.data.x` (trimmed and rescaled, not raw) | `feature_process.csv` |
-| Raw performance | `model.data.y_raw` | `algorithm_raw.csv` |
-| Good/bad labels | `model.data.y_bin` | `algorithm_bin.csv` |
-| Best algorithm per instance | `model.data.p` | `portfolio.csv` |
-| How many algorithms are good per instance | `model.data.num_good_algos` | `good_algos.csv` |
-| Instance source/class | `model.data.s` (only if the CSV had a `Source` column) | the metadata's `Source` column |
-| Which features survived selection | `model.sifted.selvars` (0-based indices into `model.preprocessing_features`) | — (infer from `feature_process.csv` headers) |
-| Clustering quality for each cluster count tried | `model.sifted.silhouette_scores` — entry `i` is for `i + 3` clusters; empty when the clustering stage was skipped | — |
-| Axis definitions | `model.pilot.a` | `projection_matrix.csv` |
-| Instance coordinates | `model.pilot.z` | `coordinates.csv` |
-| Performance loadings | `model.pilot.c` | — |
-| Outer boundary | `model.cloister.z_ecorr` (correlation-pruned, prefer it) or `.z_edge` (feature ranges alone, wider) | `bounds_prunned.csv` / `bounds.csv` |
-| Per-algorithm and Selector/Oracle table | `model.pythia.summary` | `svm_table.csv` |
-| Selector accuracy, precision, recall | `model.pythia.accuracy` / `.precision` / `.recall` | the `CV_model_*` columns of `svm_table.csv` |
-| Per-algorithm predicted-good labels | `model.pythia.y_hat` | `algorithm_svm.csv` |
-| Selector's pick per instance | `model.pythia.selection0` (-1 when unsure), `.selection1` (always picks), both counting algorithms from 0 | `portfolio_svm.csv` gives `selection0`; rebuild `selection1` by replacing its -1s with the 0-based index of the highest-mean column of `algorithm_bin.csv` |
-| Footprint measurements | `model.trace.summary` | `footprint_performance.csv` |
-| Footprints per algorithm | `model.trace.good[i]`, `.best[i]` | `footprint_<algo>_good.csv` / `_best.csv` |
-| Region where few algorithms are good | `model.trace.hard` — at most `perf.beta_threshold` of the portfolio, 55% by default, so not the all-fail region | — (`beta_easy.csv` gives the easy/hard split per instance) |
-| Every projection attempt, and its score | `model.pilot.alpha` / `.perf` | — |
-| New instances projected into this space | `space.explore(metadata)` returns them — projecting does not alter `model` | — |
+`references/where-things-live.md` gives, for every quantity this skill
+reads, its field in the model and its file in an export, and lists the
+figures the pipeline writes. Load it whenever you need to find one.
+`references/defaults.md` gives every option's default, for a run whose
+settings you have only in part.
 
-The dashes matter: six of these exist only in the model, so an export
-cannot answer what the settings were, which features selection dropped,
-or how the projection scored against its own rejected attempts.
+The dashes in that table matter: six quantities exist only in the model,
+so an export cannot answer what the settings were, which features
+selection dropped, or how the projection scored against its own
+rejected attempts.
 
 **The selector's picks count from 0.** `model.data.p` and `portfolio.csv`
 count algorithms from 1, but `selection0`, `selection1` and
 `portfolio_svm.csv` count from 0. Add 1 to a pick before comparing it
 with `portfolio.csv`, or every pick lands on its neighbour.
-
-Figures written by `model.save_graphs(directory)`:
-
-| File | Shows |
-|---|---|
-| `distribution_feature_<name>.png` | One feature's values across the picture |
-| `distribution_performance_global_normalized_<algo>.png` | Performance on one shared scale across algorithms |
-| `distribution_performance_individual_normalized_<algo>.png` | Performance rescaled per algorithm |
-| `binary_performance_<algo>.png` | Where that algorithm is good |
-| `binary_svm_<algo>.png` | Where the selector *predicts* it is good |
-| `footprint_<algo>.png` | Its footprint against its actual good instances |
-| `distribution_number_good_algos.png` | How many algorithms succeed per instance — the hard/easy map |
-| `distribution_beta_score.png` | Hard/easy as a yes/no split |
-| `distribution_portfolio.png` | Which algorithm is actually best per instance |
-| `distribution_svm_portfolio.png` | Which algorithm the selector picks — drawn from `selection0`, so blank where it abstained |
-| `distribution_sources.png` | Instance sources |
-
-Interactively, `instancespace.plotting` has `plot_sources(model)`,
-`plot_portfolio(model)`, `plot_good(model, algo)` and
-`plot_footprint(model, algo)`. `plot_good` colours instances by the
-selector's *prediction*, not by the actual labels, so it matches
-`binary_svm_<algo>.png` rather than `binary_performance_<algo>.png`.
-There is no boundary plot; draw one from `bounds_prunned.csv`.
 
 **The `svm` in those names is a default, not a guarantee.** PYTHIA writes
 `distribution_svm_portfolio.png`, `binary_svm_<algo>.png`,
@@ -268,54 +225,13 @@ plot and a dark region in another do not mean the same performance. And
 the feature plots colour the trimmed, rescaled feature values, not the
 original units.
 
-### Pipeline defaults
-
-Any option a run did not set takes its default, whether it was left
-out of `options.json` deliberately or simply never thought about. If
-you have the model, you do not need this table for that run:
-`model.opts` records the value every option actually took, defaults
-included. Without the model, `options.json` tells you only the options
-it names, and everything it leaves out took its default. That is the
-case this table is for.
-
-One catch on the model side: when the package loads an older model, it
-fills in any option the model does not have with *today's* default. On
-a model saved before an option existed, `model.opts` can show a value
-the run never used.
-
-**This table is a snapshot, checked against the package on
-2026-11-25.** The source of truth is
-`instancespace/data/default_options.py`, one line per option. If a
-conclusion depends on a default, check the value there. The file can be
-older or newer than the version the user ran, so if you still cannot
-see what their run used, ask them.
-
-| Option | Default |
-|---|---|
-| `perf.max_perf` | false (minimise) |
-| `perf.abs_perf` | true (absolute) |
-| `perf.epsilon` | 0.20 |
-| `perf.beta_threshold` | 0.55 |
-| `prelim.nan_threshold` | 0.20 |
-| `prelim.iqr_multiplier` | 5 |
-| `sifted.rho` | 0.10 |
-| `sifted.pval` | 0.05 |
-| `sifted.k` | 6 |
-| `cloister.max_features` | 20 |
-| `pythia.classifier` | `svm` |
-| `trace.method` | `legacy` |
-| `trace.purity` | 0.55 under `legacy`, 0.60 under `trace3` |
-| `trace.min_instances` | 4 (TRACE3 only) |
-| `trace.min_area_frac` | 0.01 (TRACE3 only) |
-
-`options.json` accepts the camelCase spellings of these keys too
-(`MaxPerf`, `AbsPerf`, `K`, `maxFeatures` and so on).
-
-**The skills also quote some of these values where an argument depends
-on the number**, usually as "N by default". If the file changes,
-update this table and its date, then search the skills for "by
-default" and fix each copy. Watch for numbers written as words, such
-as "come out as six".
+**Settings.** `model.opts` records the value every option took,
+defaults included. Without the model, `options.json` names only the
+options the run set; everything else took its default, listed in
+`references/defaults.md`. One catch on the model side: when the
+package loads an older model, it fills in any option the model does
+not have with *today's* default, so on a model saved before an option
+existed, `model.opts` can show a value the run never used.
 
 ---
 
