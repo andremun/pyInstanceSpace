@@ -669,7 +669,12 @@ named features, or boundaries drawn on the picture. An export gives
 from it exactly: replace every -1 with the algorithm good on the largest
 share of instances, which is the highest-mean column of
 `algorithm_bin.csv`, counted from 0. That is what the package itself
-does.
+does. The package exports only the training model, so this rebuild only
+ever applies to training data. `explore()` results carry `selection0`
+alone, -1 where the selector abstained, with no fallback. To compare an
+always-picks selector on test instances, fill the -1s as training does:
+with the highest-mean column of the *training* labels, `model.data.y_bin`,
+counted from 0 — not of the test labels.
 
 It does not have to fit in one line, and with several algorithms and
 several features it rarely will. The test is whether someone could apply
