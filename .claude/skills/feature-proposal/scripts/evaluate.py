@@ -461,6 +461,62 @@ def main() -> None:  # noqa: PLR0912
         for k in range(n_algos):
             r_mat[j, k], p_mat[j, k] = pearson_pairwise(feat[:, j], y_proc[:, k])
 
+    # The existing set is read here, before the correlation check, because SIFTED
+    # ranks every feature in the build together (see below).
+    exist: NDArray[np.float64] | None = None
+    enames: list[str] = []
+    if a.existing:
+        eids, enames, exist_raw = read_csv(a.existing)
+        enames = drop_prefix(enames, "feature_")
+        exist_raw = align(ids, eids, exist_raw, a.existing)
+        # Preprocessing drops an existing column at or above the cut, and the build
+        # fails on one with any other gap, so neither reaches SIFTED. Leave both out.
+        dropped = np.isnan(exist_raw).mean(0) >= NAN_THRESHOLD
+        stops = ~dropped & ~np.isfinite(exist_raw).all(0)
+        if dropped.any():
+            print(
+                f"  existing features preprocessing would drop (>= {NAN_THRESHOLD:.0%} "
+                "missing), left out: "
+                + ", ".join(e for e, k in zip(enames, dropped) if k),
+            )
+        if stops.any():
+            print(
+                "  existing features with missing or infinite values, left out. As "
+                "they stand\n  the build would fail: "
+                + ", ".join(e for e, k in zip(enames, stops) if k),
+            )
+        keep = ~(dropped | stops)
+        if not keep.any():
+            sys.exit(f"{a.existing}: no existing feature is complete enough to compare")
+        enames = [e for e, k in zip(enames, keep) if k]
+        exist = prelim_features(exist_raw[:, keep], bound=bounding, norm=normalising)
+        r_e = np.zeros((exist.shape[1], n_algos))
+        p_e = np.ones((exist.shape[1], n_algos))
+        for k in range(exist.shape[1]):
+            for col in range(n_algos):
+                r_e[k, col], p_e[k, col] = pearson_pairwise(exist[:, k], y_proc[:, col])
+    else:
+        r_e = np.zeros((0, n_algos))
+        p_e = np.ones((0, n_algos))
+
+    # SIFTED keeps any feature that clears the floor for some algorithm, and also,
+    # whatever its value, the one feature most correlated with each algorithm --
+    # ranked across every feature in the build, the existing set first, then the
+    # candidates. A correlation that is not significant counts as zero, and ties
+    # are broken by the same argsort SIFTED uses (stages/sifted.py). A candidate
+    # that failed the degeneracy check takes no part.
+    r_cand = np.abs(r_mat)
+    r_cand[p_mat > a.pval] = 0
+    r_cand[~alive, :] = -np.inf
+    r_exist = np.abs(r_e)
+    r_exist[p_e > a.pval] = 0
+    n_e = r_exist.shape[0]
+    top_row = np.argsort(-np.vstack([r_exist, r_cand]), axis=0)[0]
+    top_cand = np.zeros(m, bool)
+    top_cand[top_row[top_row >= n_e] - n_e] = True
+    top_exist = np.zeros(n_e, bool)
+    top_exist[top_row[top_row < n_e]] = True
+
     print(
         f"== reject 2: Pearson on processed values, |rho| >= {a.rho} at p <= {a.pval} "
         "==",
@@ -479,13 +535,13 @@ def main() -> None:  # noqa: PLR0912
         hits = [
             abs(r_mat[j, k]) >= a.rho and p_mat[j, k] <= a.pval for k in range(n_algos)
         ]
-        passes[j] = alive[j] and any(hits)
+        passes[j] = alive[j] and (any(hits) or top_cand[j])
         cells = [f"{r_mat[j,k]:+9.3f}{'*' if hits[k] else ' '}" for k in range(n_algos)]
         print(
             f"{lab(f):28s} "
             + " ".join(cells)
             + f" {r_mat[j].max() - r_mat[j].min():7.3f}"
-            + ("" if passes[j] else "  drop"),
+            + ("  drop" if not passes[j] else "" if any(hits) else "  top"),
         )
     print(
         f"  {passes.sum()}/{m} pass. '*' marks an algorithm this feature clears the "
@@ -493,11 +549,10 @@ def main() -> None:  # noqa: PLR0912
         "feature separates\n  algorithms rather than only tracking difficulty.",
     )
     print(
-        "  The floor is sufficient, not necessary: SIFTED also keeps whichever feature "
-        "is\n  most correlated with each algorithm whatever its value "
-        "(stages/sifted.py:803), so in a\n  real run a candidate below the floor can "
-        "still "
-        "survive by being the best there is.",
+        "  The floor is sufficient, not necessary. A candidate marked 'top' clears it\n"
+        "  nowhere, but is the feature most correlated with some algorithm across the\n"
+        "  whole set, existing features included, and SIFTED keeps that one whatever\n"
+        "  its value.",
     )
 
     curved = []
@@ -548,34 +603,8 @@ def main() -> None:  # noqa: PLR0912
             r = stats.pointbiserialr(y_bin[ok, k], feat_raw[ok, j])[0]
             rb_mat[j, k] = 0.0 if np.isnan(r) else r
 
-    exist: NDArray[np.float64] | None = None
     overlap: dict[str, tuple[float, str]] | None = None
-    enames: list[str] = []
-    if a.existing:
-        eids, enames, exist_raw = read_csv(a.existing)
-        enames = drop_prefix(enames, "feature_")
-        exist_raw = align(ids, eids, exist_raw, a.existing)
-        # Preprocessing drops an existing column at or above the cut, and the build
-        # fails on one with any other gap, so neither reaches SIFTED. Leave both out.
-        dropped = np.isnan(exist_raw).mean(0) >= NAN_THRESHOLD
-        stops = ~dropped & ~np.isfinite(exist_raw).all(0)
-        if dropped.any():
-            print(
-                f"  existing features preprocessing would drop (>= {NAN_THRESHOLD:.0%} "
-                "missing), left out: "
-                + ", ".join(e for e, k in zip(enames, dropped) if k),
-            )
-        if stops.any():
-            print(
-                "  existing features with missing or infinite values, left out. As "
-                "they stand\n  the build would fail: "
-                + ", ".join(e for e, k in zip(enames, stops) if k),
-            )
-        keep = ~(dropped | stops)
-        if not keep.any():
-            sys.exit(f"{a.existing}: no existing feature is complete enough to compare")
-        enames = [e for e, k in zip(enames, keep) if k]
-        exist = prelim_features(exist_raw[:, keep], bound=bounding, norm=normalising)
+    if exist is not None:
         overlap = {
             f: max(
                 (
@@ -624,11 +653,8 @@ def main() -> None:  # noqa: PLR0912
         # SIFTED clusters only what its correlation filter keeps, so an existing
         # feature that would not pass it is not in the pool either.
         for k in range(exist.shape[1]):
-            if any(
-                abs(r) >= a.rho and p <= a.pval
-                for r, p in (
-                    pearson_pairwise(exist[:, k], y_proc[:, c]) for c in range(n_algos)
-                )
+            if top_exist[k] or any(
+                abs(r_e[k, c]) >= a.rho and p_e[k, c] <= a.pval for c in range(n_algos)
             ):
                 pool.append((enames[k], exist[:, k], "existing"))
             else:
