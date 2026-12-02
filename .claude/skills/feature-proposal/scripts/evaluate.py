@@ -427,11 +427,10 @@ def main() -> None:  # noqa: PLR0912
             f"  A column missing on fewer rows than the {NAN_THRESHOLD:.0%} cut is "
             "worse off than one above it.\n"
             "  Preprocessing keeps it, but training features must be complete\n"
-            "  (docs_site/src/metadata-format.md): a NaN stops the build at SIFTED's "
-            "KMeans, and\n"
-            "  an infinite value at loading. Fill those values in, or redefine the "
-            "feature so\n"
-            "  every instance has one.",
+            "  (docs_site/src/metadata-format.md): a NaN makes the build fail\n"
+            "  partway, at SIFTED's KMeans or in PILOT, and an infinite value is\n"
+            "  rejected on loading. Fill those values in, or redefine the feature\n"
+            "  so every instance has one.",
         )
     if bounding:
         print(

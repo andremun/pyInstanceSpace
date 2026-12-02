@@ -36,7 +36,8 @@ nobody takes it for a domain choice.
 PRELIM substitutes `eps` for zero best-scores and logs a warning above
 5%, but the resulting ratios are meaningless.
 Check `ybestZeroFrac`, `hasNegative` and `crossesZero` in `r.data` before
-proposing relative mode. Classification error where the best classifier
+proposing relative mode. `nInvalid` or `nIncomplete` above 0 is worse: the
+build stops in either mode. Classification error where the best classifier
 reaches exactly 0.0 is the common case.
 
 ## Censored metrics

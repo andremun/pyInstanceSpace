@@ -249,6 +249,9 @@ before you commit to one. Three of its fields settle things on their own:
   a warning at the same cut ("… of instances have a best-algorithm
   performance of exactly zero").
 - `hasNegative` or `crossesZero` makes the relative ratio meaningless.
+  `nInvalid` (infinite values, rejected on loading) or `nIncomplete`
+  (instances with some outcomes missing) above 0 is worse: the build
+  stops in either mode.
 - `safeRungInterval` and `pointMassNeighbourBelow` give the range an
   absolute value may occupy near a sentinel without swallowing real data.
   Read them before proposing anything near one; `cutoff - 1` is only safe

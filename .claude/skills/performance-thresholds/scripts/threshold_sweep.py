@@ -272,6 +272,11 @@ def threshold_sweep(  # noqa: PLR0912
     ninst, nalgos = y.shape
     finite = y[np.isfinite(y)]
     ybest = best_per_instance(y, max_perf)
+    # Values the build rejects outright, whatever the mode or epsilon: an
+    # infinite value on loading, and a missing outcome on an instance with others
+    # observed, once PILOT runs. An instance with none observed is dropped instead.
+    n_invalid = int(np.isinf(y).sum())
+    n_incomplete = int((np.isnan(y).any(axis=1) & ~np.isnan(y).all(axis=1)).sum())
 
     uniq_vals = np.unique(finite)
     resolution = float(np.diff(uniq_vals).min()) if uniq_vals.size > 1 else np.nan
@@ -304,6 +309,8 @@ def threshold_sweep(  # noqa: PLR0912
         "globalMin": float(finite.min()) if finite.size else np.nan,
         "globalMax": float(finite.max()) if finite.size else np.nan,
         "nanFrac": float(np.mean(np.isnan(y))),
+        "nInvalid": n_invalid,
+        "nIncomplete": n_incomplete,
         "ybestZeroFrac": float(np.mean(ybest == 0)),
         "tieFrac": tie_frac,
         "hasNegative": bool((finite < 0).any()),
@@ -350,6 +357,25 @@ def threshold_sweep(  # noqa: PLR0912
         warnings.warn(
             "Performance values cross zero, so the relative ratio has no "
             "consistent meaning. Use abs_perf=True.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+    if n_invalid:
+        warnings.warn(
+            f"{n_invalid} performance value(s) are infinite. The package rejects "
+            "them when it loads the metadata, so the build will not start. Make "
+            "the metric finite first; the labels below take those values as they "
+            "stand.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    if n_incomplete:
+        warnings.warn(
+            f"{n_incomplete} instance(s) have some outcomes missing but not all. "
+            "Training outcomes must be complete, so the build fails on them; an "
+            "instance with every outcome missing is dropped instead. "
+            "Fill the gaps or drop those instances.",
             RuntimeWarning,
             stacklevel=2,
         )
