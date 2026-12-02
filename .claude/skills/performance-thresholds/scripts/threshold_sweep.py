@@ -317,7 +317,9 @@ def threshold_sweep(  # noqa: PLR0912
     # rung, which pins it to the max under minimising and to the min under
     # maximising; those are the only two arrangements a rung can resolve. A mass
     # on the *good* side cannot be cleared by any epsilon, so say that instead of
-    # returning nothing.
+    # returning nothing. None when there is no point mass, or when it sits away
+    # from both extremes.
+    data["safeRungInterval"] = None
     if pm_frac >= _POINT_MASS_FRAC and np.isfinite(pm_val):
         at_max, at_min = pm_val == data["globalMax"], pm_val == data["globalMin"]
         if at_max and not max_perf:
@@ -326,8 +328,6 @@ def threshold_sweep(  # noqa: PLR0912
             data["safeRungInterval"] = (pm_val, pm_above)  # maximising: (sentinel, gap)
         elif at_max or at_min:
             data["safeRungInterval"] = "goodSide"
-        else:
-            data["safeRungInterval"] = None
 
     # Relative mode is meaningless on a scale that hits or crosses zero. PRELIM
     # substitutes eps and warns at the same 5% cut; raise it here too so the
