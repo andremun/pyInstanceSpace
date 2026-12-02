@@ -217,14 +217,13 @@ you compare against is what you actually thought beforehand.
 
 ## 4. Check them against the data
 
-`scripts/threshold_sweep.py` needs only numpy and pandas — not the
-`instancespace` package — so it runs on metadata from any project. It
-reads a standard ISA `metadata.csv`, takes its `Instances`, `Source` and
-`algo_*` columns, and replicates PRELIM's label semantics exactly — NaN
-substitution, the zero-best `eps` swap and all — so what it reports is
-what PRELIM will actually produce. Its labels have been checked against
-`compute_binary_performance` itself, in both directions and both modes,
-with missing values and zero best-scores.
+`scripts/threshold_sweep.py` needs the `instancespace` package. It reads
+a standard ISA `metadata.csv`, takes its `Instances`, `Source` and
+`algo_*` columns, and labels them by calling the package's own
+`compute_binary_performance`, so what it reports is what a build will
+produce — NaN substitution, the zero-best `eps` swap and all. Infinite
+values, which the package refuses to load, get no labels: the report
+stops after the data blocks.
 
 ```bash
 # absolute: values are in the metric's own units (here, seconds)

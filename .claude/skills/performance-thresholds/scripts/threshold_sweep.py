@@ -22,20 +22,13 @@ Usage from the shell::
     python threshold_sweep.py metadata.csv --minimise --absolute \
         --epsilon 1 10 60 600 3599
 
-The binarisation replicates PRELIM's semantics exactly, including its NaN
-substitution (-inf maximising, +inf minimising) and its zero-best-score eps
-substitution. This is a faithful copy rather than an improvement: the job is to
-*predict* what PRELIM will produce, quirks included, so a cleaner
-reimplementation would be a worse tool. Verify with::
+The labels come from the package's own ``compute_binary_performance``
+(instancespace/stages/prelim.py), the function training and ``explore()`` both
+use, so they are the labels a build would use. Infinite values, which the
+package refuses to load, get no labels: the report stops after the data blocks.
+Needs the ``instancespace`` package.
 
-    from instancespace.data.options import GeneralOptions, PerformanceOptions
-    from instancespace.stages.prelim import compute_binary_performance
-    opts = PerformanceOptions.default(max_perf=..., abs_perf=..., epsilon=...)
-    out = compute_binary_performance(y, opts, GeneralOptions.default())
-    assert (binarise(y, ...) == out.y_bin).all()
-
-Companion script for the performance-thresholds skill. Replicates the good/bad
-labelling of pyInstanceSpace's PRELIM stage (instancespace/stages/prelim.py).
+Companion script for the performance-thresholds skill.
 """
 
 from __future__ import annotations
@@ -49,11 +42,14 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from loguru import logger
 from numpy.typing import ArrayLike, NDArray
 
-__all__ = ["threshold_sweep", "binarise", "best_per_instance", "SweepResult"]
+from instancespace.data.default_options import DEFAULT_PERFORMANCE_BETA_THRESHOLD
+from instancespace.data.options import GeneralOptions, PerformanceOptions
+from instancespace.stages.prelim import compute_binary_performance
 
-EPS = np.finfo(float).eps  # PRELIM's `eps`, for the zero-best substitution
+__all__ = ["threshold_sweep", "binarise", "best_per_instance", "SweepResult"]
 
 # Good-rates outside [_RATE_LOW, _RATE_HIGH] count as saturated or near-degenerate.
 _RATE_LOW = 0.05
@@ -71,7 +67,7 @@ _MIN_PAIR_ALGOS = 2
 
 
 # ---------------------------------------------------------------------------
-# Core labelling -- a deliberate copy of prelim.py's compute_binary_performance
+# Labelling
 # ---------------------------------------------------------------------------
 def best_per_instance(y: NDArray[np.float64], max_perf: bool) -> NDArray[np.float64]:
     """Per-instance best score, matching PRELIM's NaN handling."""
@@ -85,28 +81,19 @@ def binarise(
     abs_perf: bool,
     epsilon: float,
 ) -> NDArray[np.bool_]:
-    """Good/bad labels, replicating PRELIM exactly.
-
-    Mirrors PRELIM rather than improving on it. Note the relative branch divides
-    the NaN-substituted matrix by the *eps-substituted* best, and that PRELIM's
-    separate ``y[y == 0] = eps`` applies only to its returned y, not to y_bin.
-    """
-    if max_perf:
-        aux = np.where(np.isnan(y), -np.inf, y)
-        ybest = aux.max(axis=1)
-        if abs_perf:
-            return np.asarray(aux >= epsilon, dtype=bool)
-        ybest = np.where(ybest == 0, EPS, ybest)
-        with np.errstate(invalid="ignore"):
-            return np.asarray((1.0 - aux / ybest[:, None]) <= epsilon, dtype=bool)
-    else:
-        aux = np.where(np.isnan(y), np.inf, y)
-        ybest = aux.min(axis=1)
-        if abs_perf:
-            return np.asarray(aux <= epsilon, dtype=bool)
-        ybest = np.where(ybest == 0, EPS, ybest)
-        with np.errstate(invalid="ignore"):
-            return np.asarray((aux / ybest[:, None] - 1.0) <= epsilon, dtype=bool)
+    """Good/bad labels from the package's own ``compute_binary_performance``."""
+    opts = PerformanceOptions(
+        max_perf=max_perf,
+        abs_perf=abs_perf,
+        epsilon=float(epsilon),
+        beta_threshold=DEFAULT_PERFORMANCE_BETA_THRESHOLD,
+    )
+    logger.disable("instancespace")  # it logs every call; the sweep makes hundreds
+    try:
+        out = compute_binary_performance(y, opts, GeneralOptions.default())
+    finally:
+        logger.enable("instancespace")
+    return np.asarray(out.y_bin, dtype=bool)
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +379,21 @@ def threshold_sweep(  # noqa: PLR0912
             },
         )
     per_algo["range"] = per_algo["max"] - per_algo["min"]
+    opts = {
+        "max_perf": max_perf,
+        "abs_perf": abs_perf,
+        "plateau_tol": plateau_tol,
+        "grid_points": grid_points,
+    }
+    # The package refuses these values, so there are no labels to report.
+    if n_invalid:
+        return SweepResult(
+            data=data,
+            per_algo=per_algo,
+            sweep=pd.DataFrame(),
+            curve=pd.DataFrame(),
+            opts=opts,
+        )
 
     # Dense good-rate curve, computed independently of the reported rungs so
     # plateau width and local slope are not limited by a coarse ladder.
@@ -517,12 +519,7 @@ def threshold_sweep(  # noqa: PLR0912
         per_algo=per_algo,
         sweep=pd.DataFrame(rows),
         curve=curve,
-        opts={
-            "max_perf": max_perf,
-            "abs_perf": abs_perf,
-            "plateau_tol": plateau_tol,
-            "grid_points": grid_points,
-        },
+        opts=opts,
         labels=all_labels,
         unique_by_algo=uniq_by_algo,
     )
@@ -593,6 +590,12 @@ def _main() -> None:
         print(f"  {k:<24}{shown}")
     print("\n== per algorithm ==")
     print(r.per_algo.to_string(index=False, float_format=lambda x: f"{x:.4g}"))
+    if r.sweep.empty:
+        print(
+            "\n== no labels ==\n  The package refuses infinite performance values, "
+            "so there is nothing to label. See the warning above.",
+        )
+        return
     # Two blocks rather than one, both keyed by epsilon so rows still line up
     # across them. Every r.sweep column the skill's references name as a
     # diagnostic has to be visible here, and all of them on one line is 200
