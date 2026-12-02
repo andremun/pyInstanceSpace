@@ -47,7 +47,7 @@ carry them whether or not this file is loaded.
 | Column | Read it for |
 |---|---|
 | `goodRate` | Overall balance. Near 0 or 1 is degenerate. |
-| `algoRateMin`, `algoRateMax`, `nDegenerateAlgos` | An algorithm at 100% good contributes nothing. One at 0% is worse: the build removes any algorithm with no good instances before anything else runs (`instancespace/stages/prelim.py:544`), so it disappears from every later table and figure. |
+| `algoRateMin`, `algoRateMax`, `nDegenerateAlgos` | An algorithm at 100% good contributes nothing. One at 0% is worse: the build removes any algorithm with no good instances before anything else runs (`instancespace/stages/prelim.py`, `PrelimStage._run`, "Removing algorithms with no good training instances"), so it disappears from every later table and figure. |
 | `nNearDegenerate` | Algorithms at or beyond 5%/95%. Informational, not disqualifying — a dominant algorithm is a finding — but it warns that PYTHIA's target is badly unbalanced for those algorithms. |
 | `fracAllGood`, `fracAllBad` | Instances that discriminate between *no* algorithms. Note `fracAllBad` is structurally 0 in relative mode. |
 | `meanJaccard` | Overlap between algorithms' good-sets. **Lower is better** — it means the portfolio is complementary at this threshold. |

@@ -65,7 +65,7 @@ second finds interior holes the first hides. Check first which boundary
 you have, as Step 1 of `instance-space-interpretation` describes: above
 `cloister.max_features`, 20 by default, both are the hull of the
 instances themselves and every coverage number becomes circular
-(`instancespace/stages/cloister.py:220-229`).
+(`instancespace/stages/cloister.py`, `CloisterStage.cloister`, `max_features`).
 
 **Rank what you would fill.** Highest value is a gap beside a region
 where one algorithm wins alone, since filling it tests the report's
@@ -137,7 +137,7 @@ you recommend anything.
 The evidence sits in `model.sifted.rho` and `model.sifted.pval`, the
 feature-by-algorithm correlation and p-value matrices, one row per
 feature. Both are computed over every original feature, before anything
-was dropped (`instancespace/stages/sifted.py:775`), so you can read them
+was dropped (`instancespace/stages/sifted.py`, `SiftedStage.select_features_by_performance`), so you can read them
 for the features
 that did not survive as well as the ones that did. The two names are
 close and mean different things: `model.opts.sifted.rho` is the threshold,
@@ -159,7 +159,7 @@ close and mean different things: `model.opts.sifted.rho` is the threshold,
   then lost to another feature in its own cluster. The search keeps one
   feature per cluster and scores them on how well they predict the
   good/bad labels, by k-nearest-neighbour accuracy
-  (`instancespace/stages/sifted.py:887`), so the survivor predicts at
+  (`instancespace/stages/sifted.py`, `SiftedStage.cost_fcn`, `KNeighborsClassifier`), so the survivor predicts at
   least as well. That is redundancy, not irrelevance: the set is bigger
   than it needs to be rather than missing something. To tell this case
   from the one above, read the dropped feature's row of
@@ -168,7 +168,7 @@ close and mean different things: `model.opts.sifted.rho` is the threshold,
 `model.sifted.clust` holds the cluster membership, so you can name the
 survivor standing in for a dropped feature — but its rows are the
 features that passed the filter, and `selvars` was overwritten with the
-final survivors afterwards (`instancespace/stages/sifted.py:1075`).
+final survivors afterwards (`instancespace/stages/sifted.py`, `SiftedStage._find_best_combination`, `decoded_selvars`).
 Re-apply the filter
 rule to `model.sifted.rho` to recover that row order.
 
@@ -187,16 +187,16 @@ giving each algorithm two footprints as a fraction of the whole space.
   footprint says it performs well but is never the best choice, which is
   redundancy rather than weakness. Both columns take their prefix from
   the measure, so in a three-dimensional space they are `Volume_`
-  instead (`instancespace/stages/trace.py:844-855`). Before you treat
+  instead (`instancespace/stages/trace.py`, `TraceStage._summary_table`). Before you treat
   either as zero, check how many instances the footprint rests on. The
   rule depends on the TRACE method. The legacy method, the default,
   drops a footprint only when its instances sit at fewer than three
-  distinct points (`instancespace/stages/trace.py:1098`). Under TRACE3, a
+  distinct points (`instancespace/stages/trace.py`, `TraceStage.build`). Under TRACE3, a
   footprint resting on no more than `trace.min_instances` instances, 4
   by default and counted over the unique instances the algorithm is both
   predicted good and actually good on, or covering less than
   `trace.min_area_frac` of the space, is thrown out with a measure of 0
-  (`instancespace/stages/trace.py:732-780`). Either way, a dropped
+  (`instancespace/stages/trace.py`, `TraceStage._build_trace3`). Either way, a dropped
   footprint looks exactly like having no region.
   If the evidence is instead that the classifier predicts good almost
   nowhere, check `model.pythia.recall` first: a classifier that
@@ -206,7 +206,7 @@ giving each algorithm two footprints as a fraction of the whole space.
   new algorithm, and those instances are `model.data.num_good_algos == 0`.
   `model.trace.hard` is not a substitute: it is the footprint of
   instances where at most `perf.beta_threshold` of the portfolio is
-  good, 55% by default (`instancespace/stages/prelim.py:201`). Only an absolute threshold
+  good, 55% by default (`instancespace/stages/prelim.py`, `compute_binary_performance`, `beta_threshold`). Only an absolute threshold
   can show this at all — a relative one makes the best algorithm good on
   every instance by construction — so check which was used before
   concluding there is no gap.
@@ -215,7 +215,7 @@ giving each algorithm two footprints as a fraction of the whole space.
   footprints, not the best ones. Whether best
   footprints overlap depends on which TRACE ran: the legacy one, the
   default, removes the overlap between them
-  (`instancespace/stages/trace.py:588-590`), and TRACE3 leaves it, so
+  (`instancespace/stages/trace.py`, `TraceStage._trace_legacy`, `self.opts.contra`), and TRACE3 leaves it, so
   under TRACE3 that overlap can be an artefact of the method rather than
   a finding. Read
   `model.opts.trace.method` rather than assuming the default.
@@ -231,7 +231,7 @@ Then work out whether it is the live problem. A good-rate across
 carry almost nothing; a per-algorithm rate of exactly 1 means that
 algorithm contributed nothing to the picture. An algorithm good on no
 instance does not show up as a rate of 0, because the build removed it
-before anything else ran (`instancespace/stages/prelim.py:544`). Compare
+before anything else ran (`instancespace/stages/prelim.py`, `PrelimStage._run`, "Removing algorithms with no good training instances"). Compare
 `model.data.algo_labels` with the metadata's `algo_` columns to find
 one. Either way the threshold
 is the first thing to change, not the instances. A censored runtime is
@@ -247,11 +247,11 @@ Some settings limit what the analysis can say at all.
 
 - **Feature selection may not have run.** With three or fewer features
   on input, SIFTED skips both of its stages and keeps everything
-  (`instancespace/stages/sifted.py:604-609`). After the correlation
+  (`instancespace/stages/sifted.py`, `SiftedStage._sifted`, "Skipping feature selection"). After the correlation
   filter it skips the
   clustering and search stage whenever three or fewer features survive,
   and also whenever the survivors do not outnumber `sifted.k`, 6 by
-  default (`instancespace/stages/sifted.py:631-652`). The second is the one that
+  default (`instancespace/stages/sifted.py`, `SiftedStage._sifted`, "Skipping correlation clustering selection", "There are less features than clusters"). The second is the one that
   usually bites, and it means the feature set is whatever the filter
   left.
 - **The feature clustering may have been poor.** pyInstanceSpace prints
@@ -259,7 +259,7 @@ Some settings limit what the analysis can say at all.
   yourself. `model.sifted.silhouette_scores` holds the average
   silhouette for each cluster count tried, from 3 up to one fewer than
   the number of features that passed the filter, so entry `i` is for
-  `i + 3` clusters (`instancespace/stages/sifted.py:1108-1125`). A low
+  `i + 3` clusters (`instancespace/stages/sifted.py`, `SiftedStage.evaluate_cluster`, `min_clusters = 3`). A low
   score at the `sifted.k` that ran, with a clearly higher one elsewhere,
   is the case for changing it. Check the gate above before reading
   anything into an empty value: where that skipped the stage there was

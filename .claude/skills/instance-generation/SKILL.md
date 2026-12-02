@@ -187,7 +187,7 @@ target `z` is `x = x_mean + A' (A A')^-1 z`, in processed units, with
 `A` = `model.pilot.a`. `x_mean` is `model.pilot.x_mean`, set only for
 the analytic projection and `None` otherwise — the forward projection
 is `z = (x - x_mean) @ a.T`, or `x @ a.T` when it is `None`
-(`instancespace/stages/pilot.py:186-191`), and dropping the shift puts
+(`instancespace/stages/pilot.py`, `PilotStage.predict`), and dropping the shift puts
 the target in the wrong place on a model that has one. Verify the projection reproduces
 the stored coordinates before inverting anything; if it does not, the
 matrix and the feature table are in different feature orders. Then
@@ -195,7 +195,7 @@ invert PRELIM one feature at a time, because nobody can build an
 instance from a z-score: un-z-score with `model.prelim.mu_x` /
 `.sigma_x`, invert Box-Cox at `.lambda_x` (`y = (x^L - 1)/L`, so
 `x = (L*y + 1)^(1/L)`, and `exp(y)` at `L = 0`), subtract 1 and add back
-`.min_x` (`instancespace/stages/prelim.py:505-517`). The parameters are
+`.min_x` (`instancespace/stages/prelim.py`, `PrelimStage.predict`). The parameters are
 indexed over every feature PRELIM saw, in `model.preprocessing_features`
 order, so pick out the selected ones with `model.feat_sel.idx`.
 With `k` features and two axes a point leaves `k-2` directions free, so
@@ -228,7 +228,7 @@ Box-Cox at `lambda_x`, z-score with `mu_x`/`sigma_x`, all from
 `model.prelim` — never a transform refitted on the candidates, which
 would put `v` in different units from the model. The package does this
 itself: `PrelimStage.predict` applies a fitted model's parameters
-instead of fitting new ones (`instancespace/stages/prelim.py:475`).
+instead of fitting new ones (`instancespace/stages/prelim.py`).
 Subset the features with `model.feat_sel.idx` afterwards, which means the full
 feature set has to be computed even though only the selected ones are
 projected.
@@ -302,10 +302,10 @@ original coordinates, which is what §3's check needs. `InstanceSpace.explore`
 does this from a `Metadata` object (`from_csv_file` in
 `instancespace.data.metadata` reads one from a CSV), reusing the stored
 preprocessing, projection, selector and footprints and leaving the
-boundary alone (`instancespace/instance_space.py:731`). It matches the
+boundary alone (`instancespace/instance_space.py`, `InstanceSpace.explore`). It matches the
 `feature_` columns to the training ones by name, so their order does not
 matter, and raises an error if any feature the model was trained on is
-missing (`instancespace/instance_space.py:948`). Rebuilding
+missing (`instancespace/instance_space.py`, `InstanceSpace._validate_for_explore`). Rebuilding
 instead — rerunning the pipeline with the new instances included —
 refits the preprocessing, may select different features and produces a
 different projection, so the old coordinates no longer apply. Do the
@@ -314,7 +314,7 @@ analysis, and never put both in one figure.
 
 **Watch for the clipping warning.** `explore` warns when more than 5% of
 the new instances get clipped to the training feature bounds
-(`instancespace/stages/prelim.py:485-492`). Expect it when you have aimed at empty
+(`instancespace/stages/prelim.py`, `PrelimStage.predict`, "outside the training bounds and were clipped to"). Expect it when you have aimed at empty
 regions, and read it rather than dismissing it: clipping pulls those
 instances back inside the old distribution, so no search however good
 can reach a target that lies beyond those bounds once projected.

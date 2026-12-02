@@ -188,8 +188,8 @@ all.
    straight into it, so check the interquartile range as well. If the middle
    half of the column is a single value then the IQR is zero, median ± 5·IQR
    has zero width, and PRELIM's bounding step clips *every* row to that value
-   (`instancespace/stages/prelim.py:778-781`). SIFTED is then looking at a
-   constant column, scores it zero (`instancespace/stages/sifted.py:785`) and
+   (`instancespace/stages/prelim.py`, `PrelimStage._bound`). SIFTED is then looking at a
+   constant column, scores it zero (`instancespace/stages/sifted.py`, `SiftedStage.select_features_by_performance`, `insignificant_pval`) and
    drops it, so the feature never reaches a
    correlation at all. Any binary column whose minority is under a quarter of
    the rows lands here, which includes the one described above. The idea can
@@ -205,7 +205,7 @@ all.
    threshold, the deficit from the best algorithm under a relative one. An
    algorithm that is good on no instance is not in `y` at all, because the
    build removes it before PRELIM normalises
-   (`instancespace/stages/prelim.py:544`), so
+   (`instancespace/stages/prelim.py`, `PrelimStage._run`, "Removing algorithms with no good training instances"), so
    a correlation with it counts for nothing; the script leaves such
    algorithms out and names them. Keep
    anything reaching |rho| >= `sifted.rho` at p <= `sifted.pval` for
@@ -213,7 +213,7 @@ all.
    space is in play read its own `model.opts.sifted` instead of assuming — the
    run may have set them differently. Clearing the floor is sufficient but not
    necessary: SIFTED keeps whichever feature correlates most with each
-   algorithm whatever that correlation is (`instancespace/stages/sifted.py:803`),
+   algorithm whatever that correlation is (`instancespace/stages/sifted.py`, `SiftedStage.select_features_by_performance`, `row[0, :]`),
    so a candidate
    under the floor can still survive by being the best there is.
 

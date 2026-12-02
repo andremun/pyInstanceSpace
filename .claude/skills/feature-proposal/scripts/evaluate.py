@@ -97,7 +97,7 @@ def align(
 
 
 def boxcox(x: NDArray[np.float64], lam: float) -> NDArray[np.float64]:
-    """PRELIM's Box-Cox application (apply_boxcox_zscore in stages/prelim.py)."""
+    """PRELIM's Box-Cox application (stages/prelim.py, `apply_boxcox_zscore`)."""
     out = np.log(x) if abs(lam) < _LAMBDA_ZERO else np.expm1(lam * np.log(x)) / lam
     return np.asarray(out, dtype=float)
 
@@ -220,8 +220,9 @@ def sifted_clusters(
     The same z-scored KMeans as select_features_by_clustering, with the same
     settings and the same random state. SIFTED's generator has already drawn
     once for each cluster count evaluate_cluster tries, 3 to n - 1, before it
-    draws the one used here (stages/sifted.py:670-672). Every column is complete
-    by now: one with a missing value failed the degeneracy check.
+    draws the one used here (stages/sifted.py, `SiftedStage._sifted`). Every
+    column is complete by now: one with a missing value failed the degeneracy
+    check.
     """
     from sklearn.cluster import KMeans
 
@@ -298,8 +299,9 @@ def main() -> None:  # noqa: PLR0912
             help=f"{what} (default on, from instancespace/data/default_options.py)",
         )
     a = ap.parse_args()
-    # PRELIM bounds and normalises only when it pre-processes at all
-    # (stages/prelim.py:975 and :994), so a zero IQR is fatal only then.
+    # PRELIM bounds and normalises only when it pre-processes at all, so a zero
+    # IQR is fatal only then
+    # (stages/prelim.py, `prelim_opts.preproc and prelim_opts.bound`).
     bounding = a.preproc and a.bound
     normalising = a.preproc and a.norm
 
@@ -356,8 +358,9 @@ def main() -> None:  # noqa: PLR0912
     )
 
     # The build removes an algorithm that is good on no instance before PRELIM
-    # normalises anything (stages/prelim.py:544), so it is not in the matrix SIFTED
-    # correlates against. Leave it out here too.
+    # normalises anything, so it is not in the matrix SIFTED correlates against.
+    # Leave it out here too
+    # (stages/prelim.py, "Removing algorithms with no good training instances").
     never = y_bin.sum(0) == 0
     if never.all():
         sys.exit(
@@ -436,12 +439,14 @@ def main() -> None:  # noqa: PLR0912
         print(
             "  A zero IQR is different and is fatal as the pipeline is configured: "
             "the middle 50%\n  of the column is a single value, so median +/- 5*IQR "
-            "has zero width and PRELIM's\n  bounding step (stages/prelim.py:778-781) "
-            "clips every row to that value. SIFTED then sees a\n  constant column, "
-            "scores it 0 (stages/sifted.py:785) and drops it. Any binary column\n  "
-            "whose minority is under a quarter of the rows lands here. To keep such a "
-            "feature,\n  set bound.flag false, or redefine it so the middle 50% is not "
-            "one value.\n",
+            "has zero width and PRELIM's\n  bounding step (`PrelimStage._bound`) "
+            "clips every row to that value. SIFTED then\n  sees a constant column, "
+            "scores it 0 in its correlation filter\n"
+            "  (`SiftedStage.select_features_by_performance`) and drops it. Any "
+            "binary\n  column whose minority is under a quarter of the rows "
+            "lands here. "
+            "To keep\n  such a feature, set bound.flag false, or redefine it so "
+            "the middle 50% is\n  not one value.\n",
         )
     else:
         print(
@@ -522,8 +527,9 @@ def main() -> None:  # noqa: PLR0912
         "==",
     )
     print(
-        "this is stages/sifted.py:775 -- same target, same transform, same thresholds, "
-        "no correction",
+        "this is SIFTED's correlation filter "
+        "(`SiftedStage.select_features_by_performance`) --\n"
+        "same target, same transform, same thresholds, no correction",
     )
     print(
         f"{'feature':28s} "
@@ -668,8 +674,8 @@ def main() -> None:  # noqa: PLR0912
     if len(pool) <= max(a.K, 3):
         print(
             f"  {len(pool)} column{'s' if len(pool) != 1 else ''} is not more than "
-            f"K = {a.K}, so SIFTED skips the clustering\n  and keeps all of them "
-            "(stages/sifted.py:652).\n",
+            f"K = {a.K}, so SIFTED skips the clustering\n  and keeps all of them\n  "
+            '(`SiftedStage._sifted`, "There are less features than clusters").\n',
         )
     else:
 
@@ -683,12 +689,13 @@ def main() -> None:  # noqa: PLR0912
         else:
             print(
                 "  k-means on correlation distance into sifted.k clusters, the way "
-                "SIFTED\n  groups features (stages/sifted.py:869-876). It then keeps "
-                "exactly "
-                "one column from\n  each (stages/sifted.py:1070-1075), so columns "
-                "sharing a "
-                "cluster are competing and\n  all but one of them will be dropped "
-                "whatever you add to the set.",
+                "SIFTED\n  groups features "
+                "(`SiftedStage.select_features_by_clustering`). It then keeps\n  "
+                "exactly one column from each "
+                "(`SiftedStage._find_best_combination`), so columns\n  "
+                "sharing a cluster are competing and all but one of them will be "
+                "dropped\n  whatever you "
+                "add to the set.",
             )
             for g in range(a.K):
                 members = [pool[i] for i in np.where(grp == g)[0]]
