@@ -492,21 +492,30 @@ def main() -> None:  # noqa: PLR0912
         nan = np.isnan(v).mean()
         iqr0 = len(obs) and stats.iqr(obs, interpolation="midpoint") == 0
         note, minority = "", "        -"
-        if k <= 1:
+        # In the order the package meets them: an infinite value refuses the
+        # whole file on loading, then preprocessing drops a column at or above
+        # the missing cut, and only then does a constant or a gap matter.
+        if np.isinf(v).any():
             alive[j] = False
-            note = "  FAIL constant"
+            incomplete[j] = True
+            bad = np.flatnonzero(np.isinf(v))
+            eg = ", ".join(ids[i] for i in bad[:3])
+            note = (
+                f"  FAIL {len(bad)} infinite, so the metadata will not load, e.g. {eg}"
+            )
         elif nan >= NAN_THRESHOLD:
             alive[j] = False
             note = f"  FAIL missing >= {NAN_THRESHOLD:.0%}, preprocessing would drop it"
-        elif not np.isfinite(v).all():
+        elif k <= 1:
+            alive[j] = False
+            note = "  FAIL constant"
+        elif np.isnan(v).any():
             # Below the cut preprocessing keeps the column, and the build fails.
             alive[j] = False
             incomplete[j] = True
-            bad = np.flatnonzero(~np.isfinite(v))
+            bad = np.flatnonzero(np.isnan(v))
             eg = ", ".join(ids[i] for i in bad[:3])
-            note = (
-                f"  FAIL {len(bad)} missing or infinite, so the build stops, e.g. {eg}"
-            )
+            note = f"  FAIL {len(bad)} missing, so the build stops, e.g. {eg}"
         elif iqr0 and bounding:
             alive[j] = False
             minority = f"{len(obs) - counts.max():9d}"
@@ -618,6 +627,12 @@ def main() -> None:  # noqa: PLR0912
     top_cand[top_row[top_row >= n_e] - n_e] = True
     top_exist = np.zeros(n_e, bool)
     top_exist[top_row[top_row < n_e]] = True
+    # Preprocessing stops a build with fewer than 3 features
+    # (stages/preprocessing.py, `validate_viable_dimensions`). With 3 SIFTED
+    # skips the filter and keeps every one, and a filter that leaves 1 stops the
+    # build (`SiftedStage._sifted`, `MIN_FEAT_REQUIRED`, `NotEnoughFeatureError`).
+    n_tot = n_e + int(alive.sum())
+    no_filter = n_tot <= SIFTED_MIN_FEATS
 
     print(
         f"== reject 2: Pearson on processed values, |rho| >= {a.rho} at p <= {a.pval} "
@@ -638,25 +653,57 @@ def main() -> None:  # noqa: PLR0912
         hits = [
             abs(r_mat[j, k]) >= a.rho and p_mat[j, k] <= a.pval for k in range(n_algos)
         ]
-        passes[j] = alive[j] and (any(hits) or top_cand[j])
+        passes[j] = alive[j] and (no_filter or any(hits) or top_cand[j])
         cells = [f"{r_mat[j,k]:+9.3f}{'*' if hits[k] else ' '}" for k in range(n_algos)]
         print(
             f"{lab(f):28s} "
             + " ".join(cells)
             + f" {r_mat[j].max() - r_mat[j].min():7.3f}"
-            + ("  drop" if not passes[j] else "" if any(hits) else "  top"),
+            + (
+                "  drop"
+                if not passes[j]
+                else "" if any(hits) else "  kept" if no_filter else "  top"
+            ),
         )
     print(
         f"  {passes.sum()}/{m} pass. '*' marks an algorithm this feature clears the "
         "floor on;\n  spread is the range across the portfolio, high meaning the "
         "feature separates\n  algorithms rather than only tracking difficulty.",
     )
-    print(
-        "  The floor is sufficient, not necessary. A candidate marked 'top' clears it\n"
-        "  nowhere, but is the feature most correlated with some algorithm across the\n"
-        "  whole set, existing features included, and SIFTED keeps that one whatever\n"
-        "  its value.",
+    if no_filter:
+        print(
+            "  With 3 or fewer features in all, SIFTED skips its correlation filter "
+            "and\n  keeps every one; 'kept' marks a candidate that clears the floor "
+            "nowhere.",
+        )
+    else:
+        print(
+            "  The floor is sufficient, not necessary. A candidate marked 'top' clears "
+            "it\n  nowhere, but is the feature most correlated with some algorithm "
+            "across the\n  whole set, existing features included, and SIFTED keeps "
+            "that one whatever\n  its value.",
+        )
+    keep_exist = np.array(
+        [
+            no_filter
+            or top_exist[k]
+            or any(
+                abs(r_e[k, c]) >= a.rho and p_e[k, c] <= a.pval for c in range(n_algos)
+            )
+            for k in range(n_e)
+        ],
+        dtype=bool,
     )
+    if n_tot < SIFTED_MIN_FEATS:
+        sys.exit(
+            f"only {n_tot} usable feature(s) in all, and preprocessing stops a build "
+            f"with fewer than {SIFTED_MIN_FEATS}",
+        )
+    if int(keep_exist.sum() + passes.sum()) <= 1:
+        sys.exit(
+            "SIFTED would be left with a single feature, and the build stops there "
+            "(NotEnoughFeatureError)",
+        )
 
     curved = []
     for j in range(m):
@@ -756,9 +803,7 @@ def main() -> None:  # noqa: PLR0912
         # SIFTED clusters only what its correlation filter keeps, so an existing
         # feature that would not pass it is not in the pool either.
         for k in range(exist.shape[1]):
-            if top_exist[k] or any(
-                abs(r_e[k, c]) >= a.rho and p_e[k, c] <= a.pval for c in range(n_algos)
-            ):
+            if keep_exist[k]:
                 pool.append((enames[k], exist[:, k], "existing"))
             else:
                 n_left_out += 1
