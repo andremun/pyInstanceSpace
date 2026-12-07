@@ -201,8 +201,11 @@ all.
    all — which means reproducing what SIFTED does rather than improving on
    it. Pearson, on the *processed* features, against `model.data.y`: PRELIM
    runs first and overwrites `data.x` with the bounded, Box-Cox'd, z-scored
-   values, and SIFTED correlates those. `y` is raw under an absolute
-   threshold, the deficit from the best algorithm under a relative one. An
+   values, and SIFTED correlates those. `y` is processed too: under a
+   relative threshold PRELIM first turns it into the gap from the best
+   algorithm, and in either mode, with `auto.preproc` and `norm.flag` on
+   (the defaults), it is Box-Cox'd and z-scored like the features. Only with
+   normalisation off is `y` raw under an absolute threshold. An
    algorithm that is good on no instance is not in `y` at all, because the
    build removes it before PRELIM normalises
    (`instancespace/stages/prelim.py`, `PrelimStage._run`, "Removing algorithms with no good training instances"), so
