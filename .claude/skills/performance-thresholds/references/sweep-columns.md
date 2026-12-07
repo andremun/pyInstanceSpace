@@ -23,11 +23,20 @@ computed from the per-instance best. Read it first:
   a warning at the same cut;
 - `hasNegative`, `crossesZero` — either makes the relative ratio
   meaningless;
-- `nInvalid` — the number of infinite values. **Above 0 the build stops
-  in either mode**: the package rejects them on loading;
-- `nIncomplete` — the number of instances with some outcomes missing but
-  not all. **Above 0 the build fails**, since training outcomes must be
-  complete; an instance with every outcome missing is dropped instead;
+- `nInvalid` — the number of infinite values anywhere in the file,
+  outcomes and features alike. **Above 0 the build stops in either mode**:
+  the package rejects them on loading;
+- `nDropped` — the instances preprocessing drops because every outcome or
+  every feature is missing. The sweep leaves them out, and `nInstances`
+  counts what remains;
+- `nIncomplete` — the number of instances preprocessing keeps that still
+  have a missing outcome or feature value, and `nMissingOutcome` how many
+  of them miss an outcome. A feature missing on 20% or more of the
+  instances is dropped as a column instead, so its gaps are not counted.
+  **Above 0 the build fails**, at SIFTED's KMeans or in PILOT, since
+  training data must be complete. `nInvalid`, `nDropped` and the NaN
+  fractions describe the file as read; every other figure describes the
+  instances that remain;
 - `pointMassValue` / `pointMassFrac` — censoring and timeout detection;
 - `pointMassNeighbourBelow` / `pointMassNeighbourAbove` and
   `safeRungInterval` — the nearest genuine values either side of that mass,

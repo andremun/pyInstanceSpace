@@ -7,7 +7,10 @@ Answers one question: if you set the ``perf`` options to these values, what
 labels will PRELIM actually produce, and are they any good?
 
 Reads a standard ISA metadata CSV and takes its ``algo_*`` columns, plus a
-``Source`` column when one is present.
+``Source`` column when one is present. Its ``feature_*`` columns are read only
+to find the instances the build drops or fails on: a missing feature value
+stops the build just as a missing outcome does, and an infinite one is refused
+on loading.
 
 Usage as a library::
 
@@ -24,8 +27,9 @@ Usage from the shell::
 
 The labels come from the package's own ``compute_binary_performance``
 (instancespace/stages/prelim.py), the function training and ``explore()`` both
-use, so they are the labels a build would use. Infinite values, which the
-package refuses to load, get no labels: the report stops after the data blocks.
+use, so they are the labels a build would use, on the instances a build keeps.
+Infinite values, which the package refuses to load, get no labels: the report
+stops after the data blocks.
 Needs the ``instancespace`` package.
 
 Companion script for the performance-thresholds skill.
@@ -45,7 +49,10 @@ import pandas as pd
 from loguru import logger
 from numpy.typing import ArrayLike, NDArray
 
-from instancespace.data.default_options import DEFAULT_PERFORMANCE_BETA_THRESHOLD
+from instancespace.data.default_options import (
+    DEFAULT_PERFORMANCE_BETA_THRESHOLD,
+    DEFAULT_PRELIM_NAN_THRESHOLD,
+)
 from instancespace.data.options import GeneralOptions, PerformanceOptions
 from instancespace.stages.prelim import compute_binary_performance
 
@@ -101,8 +108,17 @@ def binarise(
 # ---------------------------------------------------------------------------
 def _read_algo_columns(
     csv_path: str,
-) -> tuple[NDArray[np.float64], list[str], NDArray[np.str_] | None]:
-    """Pull the algo_* columns (and any Source column) out of an ISA CSV."""
+) -> tuple[
+    NDArray[np.float64],
+    list[str],
+    NDArray[np.str_] | None,
+    NDArray[np.float64],
+]:
+    """Pull the algo_* columns (and any Source column) out of an ISA CSV.
+
+    The numeric feature_* columns come back as the last value, n x 0 when there
+    are none.
+    """
     df = pd.read_csv(csv_path)
     # A line of nothing but delimiters, as spreadsheets export below the data,
     # is read by the package as an instance with no name and every value
@@ -130,7 +146,14 @@ def _read_algo_columns(
     # threshold that merely re-derives it has sorted instances, not algorithms.
     src = next((c for c in df.columns if str(c).lower() == "source"), None)
     groups = df[src].astype(str).to_numpy() if src is not None else None
-    return y, labels, groups
+    feat_cols = [
+        c
+        for c in df.columns
+        if str(c).lower().startswith("feature_")
+        and pd.api.types.is_numeric_dtype(df[c])
+    ]
+    xf = df[feat_cols].to_numpy(dtype=float).reshape(len(df), len(feat_cols))
+    return y, labels, groups, xf
 
 
 def _group_index(
@@ -265,21 +288,38 @@ def threshold_sweep(  # noqa: PLR0912
     grid_points: int = 200,
 ) -> SweepResult:
     """Sweep candidate good-performance thresholds over an ISA metadata CSV."""
-    y, algo_labels, groups = _read_algo_columns(csv_path)
+    y, algo_labels, groups, xf = _read_algo_columns(csv_path)
+    n_rows = y.shape[0]
+    # The package refuses an infinite value anywhere in the file on loading.
+    n_invalid = int(np.isinf(y).sum() + np.isinf(xf).sum())
+    # Preprocessing drops an instance with every feature or every outcome
+    # missing, then a feature column missing on DEFAULT_PRELIM_NAN_THRESHOLD or
+    # more of the instances left (stages/preprocessing.py,
+    # `remove_instances_with_many_missing_values`). Any other gap, in an outcome
+    # or a kept feature, stops the build partway, at SIFTED's KMeans or in PILOT.
+    # Count them on the file as read, then go on with the instances it keeps.
+    dropped = np.isnan(y).all(axis=1)
+    if xf.shape[1]:
+        dropped |= np.isnan(xf).all(axis=1)
+    xk = xf[~dropped]
+    kept_cols = np.isnan(xk).mean(axis=0) < DEFAULT_PRELIM_NAN_THRESHOLD
+    miss_y = np.isnan(y[~dropped]).any(axis=1)
+    n_incomplete = int((miss_y | np.isnan(xk[:, kept_cols]).any(axis=1)).sum())
+    n_missing_outcome = int(miss_y.sum())
+    nan_frac = float(np.mean(np.isnan(y)))
+    nan_by_algo = np.isnan(y).mean(axis=0)
+    y = y[~dropped]
+    groups = groups[~dropped] if groups is not None else None
     ninst, nalgos = y.shape
     finite = y[np.isfinite(y)]
     ybest = best_per_instance(y, max_perf)
-    # Values the build rejects outright, whatever the mode or epsilon: an
-    # infinite value on loading, and a missing outcome on an instance with others
-    # observed, once PILOT runs. An instance with none observed is dropped instead.
-    n_invalid = int(np.isinf(y).sum())
-    n_incomplete = int((np.isnan(y).any(axis=1) & ~np.isnan(y).all(axis=1)).sum())
 
     uniq_vals = np.unique(finite)
     resolution = float(np.diff(uniq_vals).min()) if uniq_vals.size > 1 else np.nan
     if finite.size:
         vals, counts = np.unique(finite, return_counts=True)
-        pm_val, pm_frac = float(vals[counts.argmax()]), counts.max() / finite.size
+        pm_val = float(vals[counts.argmax()])
+        pm_frac = float(counts.max() / finite.size)
     else:
         pm_val, pm_frac = np.nan, 0.0
 
@@ -305,9 +345,11 @@ def threshold_sweep(  # noqa: PLR0912
         "algoLabels": algo_labels,
         "globalMin": float(finite.min()) if finite.size else np.nan,
         "globalMax": float(finite.max()) if finite.size else np.nan,
-        "nanFrac": float(np.mean(np.isnan(y))),
+        "nanFrac": nan_frac,
         "nInvalid": n_invalid,
+        "nDropped": int(n_rows - ninst),
         "nIncomplete": n_incomplete,
+        "nMissingOutcome": n_missing_outcome,
         "ybestZeroFrac": float(np.mean(ybest == 0)),
         "tieFrac": tie_frac,
         "hasNegative": bool((finite < 0).any()),
@@ -360,19 +402,22 @@ def threshold_sweep(  # noqa: PLR0912
 
     if n_invalid:
         warnings.warn(
-            f"{n_invalid} performance value(s) are infinite. The package rejects "
-            "them when it loads the metadata, so the build will not start. Make "
-            "the metric finite first; the labels below take those values as they "
-            "stand.",
+            f"{n_invalid} value(s) are infinite, in the outcomes or the features. "
+            "The package rejects them when it loads the metadata, so the build "
+            "will not start. Make the data finite first; until then there are no "
+            "labels to report.",
             RuntimeWarning,
             stacklevel=2,
         )
     if n_incomplete:
         warnings.warn(
-            f"{n_incomplete} instance(s) have some outcomes missing but not all. "
-            "Training outcomes must be complete, so the build fails on them; an "
-            "instance with every outcome missing is dropped instead. "
-            "Fill the gaps or drop those instances.",
+            f"{n_incomplete} instance(s) have a missing outcome or feature value "
+            f"({n_missing_outcome} an outcome) that preprocessing keeps. Training "
+            "data must be complete, so the build fails on them; an instance with "
+            "every outcome or every feature missing is dropped instead, and so is "
+            f"a feature missing on {DEFAULT_PRELIM_NAN_THRESHOLD:.0%} or more of "
+            "the instances. Fill the gaps or drop those instances. The labels "
+            "below take the outcomes as they stand.",
             RuntimeWarning,
             stacklevel=2,
         )
@@ -385,7 +430,7 @@ def threshold_sweep(  # noqa: PLR0912
                 "min": np.nanmin(y, axis=0),
                 "max": np.nanmax(y, axis=0),
                 "median": np.nanmedian(y, axis=0),
-                "nanFrac": np.isnan(y).mean(axis=0),
+                "nanFrac": nan_by_algo,
             },
         )
     per_algo["range"] = per_algo["max"] - per_algo["min"]

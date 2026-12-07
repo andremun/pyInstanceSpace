@@ -116,11 +116,17 @@ instead. That is **not expressible with a scalar `epsilon`** — pass the
 excess matrix and use absolute mode:
 
 ```python
-D = Y - np.nanmin(Y, axis=1, keepdims=True)   # or np.nanmax(...) when maximising
+D = Y - np.nanmin(Y, axis=1, keepdims=True)    # minimising: excess over the best
+# D = np.nanmax(Y, axis=1, keepdims=True) - Y  # maximising: shortfall from the best
 ```
 
 Write `D` into the `algo_` columns of `metadata.csv`, and set
-`"perf": {"AbsPerf": true, "epsilon": k}` in `options.json`.
+`"perf": {"MaxPerf": false, "AbsPerf": true, "epsilon": k}` in
+`options.json`.
+
+Both forms are nonnegative and put the best algorithm at 0, so `MaxPerf`
+is false in either case: `Y - max(Y)` would run the other way, and keeping
+`MaxPerf` true would label the largest gaps as good.
 
 `k = 0` is the one case where the two agree: absolute-0 on `D` and
 relative-0 on `Y` produce identical labels, so "matches the best found"

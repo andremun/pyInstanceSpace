@@ -221,9 +221,11 @@ you compare against is what you actually thought beforehand.
 a standard ISA `metadata.csv`, takes its `Instances`, `Source` and
 `algo_*` columns, and labels them by calling the package's own
 `compute_binary_performance`, so what it reports is what a build will
-produce — NaN substitution, the zero-best `eps` swap and all. Infinite
-values, which the package refuses to load, get no labels: the report
-stops after the data blocks.
+produce — NaN substitution, the zero-best `eps` swap and all. It reads the
+`feature_*` columns only to find the instances the build drops or fails
+on, and labels the instances preprocessing keeps. Infinite values, which
+the package refuses to load, get no labels: the report stops after the
+data blocks.
 
 ```bash
 # absolute: values are in the metric's own units (here, seconds)
@@ -248,9 +250,10 @@ before you commit to one. Three of its fields settle things on their own:
   a warning at the same cut ("… of instances have a best-algorithm
   performance of exactly zero").
 - `hasNegative` or `crossesZero` makes the relative ratio meaningless.
-  `nInvalid` (infinite values, rejected on loading) or `nIncomplete`
-  (instances with some outcomes missing) above 0 is worse: the build
-  stops in either mode.
+  `nInvalid` (infinite values anywhere in the file, rejected on loading)
+  or `nIncomplete` (instances with a missing outcome or feature value that
+  preprocessing keeps; `nMissingOutcome` of them miss an outcome) above 0
+  is worse: the build stops in either mode.
 - `safeRungInterval` and `pointMassNeighbourBelow` give the range an
   absolute value may occupy near a sentinel without swallowing real data.
   Read them before proposing anything near one; `cutoff - 1` is only safe
