@@ -5,7 +5,8 @@
 
     python evaluate.py --features proposed.csv --performance perf.csv \
         [--existing current.csv] [--objective min] [--good rel:0.05] \
-        [--rho 0.1] [--pval 0.05] [--no-preproc] [--no-bound] [--no-norm]
+        [--rho 0.1] [--pval 0.05] [--K 6] [--seed 0] [--max-iter 1000] \
+        [--replicates 100] [--no-preproc] [--no-bound] [--no-norm]
 
 CSV shape: first column is the instance id; any further non-numeric column is
 ignored; every numeric column is a feature (or, in the performance file, an
@@ -15,8 +16,9 @@ from the names, as instancespace/data/metadata.py drops it.
 The correlation check reproduces SIFTED's own filter, which is what decides
 whether a candidate survives selection, so it runs Pearson on PRELIM-processed
 values and takes its thresholds from the toolkit's own defaults. Against a built space,
-read that space's sifted, auto.preproc, bound.flag and norm.flag options and pass
-them here instead of trusting the defaults -- the run may have set them differently.
+read that space's sifted (rho, pval, k, seed, max_iter, replicates), auto.preproc,
+bound.flag and norm.flag options and pass them here instead of trusting the
+defaults -- the run may have set them differently.
 
 To audit a feature set rather than screen candidates against one, pass the set
 itself as --features and leave --existing off. The degeneracy, correlation and
@@ -28,7 +30,6 @@ import csv
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -40,6 +41,8 @@ NAN_THRESHOLD = (
 IQR_MULTIPLIER = 5.0  # prelim.iqr_multiplier
 MAX_ITER = 1000  # sifted.max_iter
 REPLICATES = 100  # sifted.replicates
+SIFTED_MIN_FEATS = 3  # SiftedStage.MIN_FEAT_REQUIRED: at or below it, no filter
+CV_FOLDS = 5  # folds for the incremental-value check
 
 _LAMBDA_ZERO = 1e-10  # a Box-Cox lambda this small is the log transform
 _MIN_ROWS = 3  # fewest observed rows a column needs to be transformed or correlated
@@ -226,10 +229,76 @@ def pearson_pairwise(
     return (0.0, 1.0) if np.isnan(r) else (float(r), float(p))
 
 
+def sifted_filter(
+    x: NDArray[np.float64],
+    y: NDArray[np.float64],
+    rho: float,
+    pval: float,
+) -> NDArray[np.intp]:
+    """Columns of x that SIFTED's correlation filter keeps against y.
+
+    stages/sifted.py, `SiftedStage.select_features_by_performance`: a
+    correlation that is not significant counts as zero, and a column is kept if
+    it clears rho for some algorithm or is the one most correlated with it. With
+    3 or fewer columns SIFTED skips the filter and keeps them all.
+    """
+    nf = x.shape[1]
+    if nf <= SIFTED_MIN_FEATS:
+        return np.arange(nf)
+    r = np.zeros((nf, y.shape[1]))
+    for j in range(nf):
+        for k in range(y.shape[1]):
+            rr, pp = pearson_pairwise(x[:, j], y[:, k])
+            r[j, k] = abs(rr) if pp <= pval else 0.0
+    keep = (r >= rho).any(1)
+    keep[np.argsort(-r, axis=0)[0]] = True
+    return np.flatnonzero(keep)
+
+
+def cv_gain(
+    x_e: NDArray[np.float64],
+    x_pool: NDArray[np.float64],
+    y_proc: NDArray[np.float64],
+    y: NDArray[np.float64],
+    rho: float,
+    pval: float,
+) -> tuple[float, float]:
+    """Mean CV ROC AUC for one algorithm's labels y, without and with candidates.
+
+    An L2 logistic regression on the existing set, and on the existing set plus
+    the candidates SIFTED's filter keeps. The filter runs inside each fold on the
+    training instances only, so the held-out outcomes never take part in
+    choosing the inputs. Folds are stratified and deterministic: each class's
+    instances are dealt round-robin in file order.
+    """
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
+
+    fold = np.zeros(y.size, int)
+    for cls in (0, 1):
+        idx = np.flatnonzero(y == cls)
+        fold[idx] = np.arange(idx.size) % CV_FOLDS
+    n_e = x_e.shape[1]
+    auc_e: list[float] = []
+    auc_c: list[float] = []
+    for f in range(CV_FOLDS):
+        tr, te = fold != f, fold == f
+        sel = sifted_filter(np.hstack([x_e[tr], x_pool[tr]]), y_proc[tr], rho, pval)
+        if sel.size <= 1:
+            sel = sel[:0]  # SIFTED stops with one feature left; add nothing
+        x_c = np.hstack([x_e, x_pool[:, sel[sel >= n_e] - n_e]])
+        for x, out in ((x_e, auc_e), (x_c, auc_c)):
+            model = LogisticRegression(max_iter=5000).fit(x[tr], y[tr])
+            out.append(float(roc_auc_score(y[te], model.decision_function(x[te]))))
+    return float(np.mean(auc_e)), float(np.mean(auc_c))
+
+
 def sifted_clusters(
     mat: NDArray[np.float64],
     k: int,
     seed: int,
+    max_iter: int = MAX_ITER,
+    replicates: int = REPLICATES,
 ) -> NDArray[np.intp]:
     """Group the columns of mat the way SIFTED does.
 
@@ -249,8 +318,8 @@ def sifted_clusters(
         rng.integers(1000)
     km = KMeans(
         n_clusters=k,
-        max_iter=MAX_ITER,
-        n_init=REPLICATES,
+        max_iter=max_iter,
+        n_init=replicates,
         random_state=rng.integers(1000),
     )
     return np.asarray(km.fit_predict(z))
@@ -302,6 +371,18 @@ def main() -> None:  # noqa: PLR0912
         default=0,
         help="sifted.seed, or general.seed where that is unset: the seed SIFTED "
         "clusters with",
+    )
+    ap.add_argument(
+        "--max-iter",
+        type=int,
+        default=MAX_ITER,
+        help=f"sifted.max_iter: k-means iterations (default {MAX_ITER})",
+    )
+    ap.add_argument(
+        "--replicates",
+        type=int,
+        default=REPLICATES,
+        help=f"sifted.replicates: k-means replicates (default {REPLICATES})",
     )
     for flag, what in (
         ("preproc", "auto.preproc: run PRELIM's feature processing at all"),
@@ -699,7 +780,13 @@ def main() -> None:  # noqa: PLR0912
             return "" if t == "candidate" or not a.existing else " (existing)"
 
         try:
-            grp = sifted_clusters(np.column_stack([c[1] for c in pool]), a.K, a.seed)
+            grp = sifted_clusters(
+                np.column_stack([c[1] for c in pool]),
+                a.K,
+                a.seed,
+                a.max_iter,
+                a.replicates,
+            )
         except ImportError:
             print("  (scikit-learn absent; skipping the clustering)\n")
         else:
@@ -729,21 +816,20 @@ def main() -> None:  # noqa: PLR0912
 
     if exist is not None:
         try:
-            from sklearn.linear_model import LogisticRegression
-            from sklearn.model_selection import StratifiedKFold, cross_val_score
+            import sklearn  # noqa: F401
         except ImportError:
             print("  (scikit-learn absent; skipping incremental value)\n")
             return
-        x_existing = exist
-        x_combined = np.hstack([exist, feat[:, [names.index(f) for f in survivors]]])
-        cv = StratifiedKFold(5, shuffle=True, random_state=0)
-
-        def mk() -> Any:  # noqa: ANN401
-            return LogisticRegression(max_iter=5000)
-
+        x_pool = feat[:, alive]
         print(
-            "== rank: incremental value, 5-fold CV AUC, existing vs existing + "
-            "survivors ==",
+            f"== rank: incremental value, {CV_FOLDS}-fold CV AUC, existing vs "
+            "existing + survivors ==",
+        )
+        print(
+            "SIFTED's filter picks the survivors again inside each fold, from the "
+            "training\ninstances only, so the held-out outcomes never choose the "
+            "inputs they are\nscored on. PRELIM's processing is fitted once on all "
+            "the instances; it uses no\ngood/bad labels.",
         )
         print(
             f"{'algorithm':16s} {'existing':>9s} {'+survivors':>11s} {'gain':>8s} "
@@ -755,14 +841,13 @@ def main() -> None:  # noqa: PLR0912
             if len(np.unique(y)) < _MIN_DISTINCT:
                 print(f"{lab(c, 16):16s}  single class, skipped")
                 continue
-            if n_minority < cv.get_n_splits():
+            if n_minority < CV_FOLDS:
                 print(
                     f"{lab(c, 16):16s}  {n_minority} in the smaller class, too few for "
-                    f"{cv.get_n_splits()}-fold, skipped",
+                    f"{CV_FOLDS}-fold, skipped",
                 )
                 continue
-            s1 = cross_val_score(mk(), x_existing, y, cv=cv, scoring="roc_auc").mean()
-            s2 = cross_val_score(mk(), x_combined, y, cv=cv, scoring="roc_auc").mean()
+            s1, s2 = cv_gain(exist, x_pool, y_proc, y.astype(float), a.rho, a.pval)
             print(
                 f"{lab(c, 16):16s} {s1:9.3f} {s2:11.3f} {s2 - s1:+8.3f} "
                 f"{1.0 - s1:9.3f}",
