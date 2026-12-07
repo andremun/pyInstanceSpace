@@ -39,10 +39,15 @@ wait for the reply, then get on with it using whatever you have.
 **Required**
 
 - **The built model** — the file written by `Model.save` (`Model.load`
-  reads it back), or the output CSVs together with the projection
-  matrix. The `model.mat` export is not enough, because it holds only the
-  algorithm names. The projection, the stored preprocessing parameters
-  and the boundary all come from here.
+  reads it back). The projection, the stored preprocessing parameters
+  and the boundary all come from here. The `model.mat` export is not
+  enough, because it holds only the algorithm names. Nor are the output
+  CSVs with `projection_matrix.csv` on their own: they carry no fitted
+  PRELIM parameters (`model.prelim`: `hi_bound`, `lo_bound`, `min_x`,
+  `lambda_x`, `mu_x`, `sigma_x`) and no PLS centring
+  (`model.pilot.x_mean`), so a search working from them has to refit or
+  guess the preprocessing and cannot place new instances in the stored
+  space. Without the saved model, ask for those fitted values.
 - **The targets, and what they specify.** From
   `instance-space-improvement`'s ranked gaps, or from the user. Two
   things have to come with them, since this skill does not decide them:
@@ -184,8 +189,9 @@ to hit a feature value needs it, because there you are aiming one
 feature at a number rather than measuring a distance. The projection is
 linear, so the smallest of the feature vectors that project onto a
 target `z` is `x = x_mean + A' (A A')^-1 z`, in processed units, with
-`A` = `model.pilot.a`. `x_mean` is `model.pilot.x_mean`, set only for
-the analytic projection and `None` otherwise — the forward projection
+`A` = `model.pilot.a`. `x_mean` is `model.pilot.x_mean`: PILOT sets it
+for the PLS projection (`pilot.method` `"pls"`) and leaves it `None` for
+the standard one, analytic or numerical. The forward projection
 is `z = (x - x_mean) @ a.T`, or `x @ a.T` when it is `None`
 (`instancespace/stages/pilot.py`, `PilotStage.predict`), and dropping the shift puts
 the target in the wrong place on a model that has one. Verify the projection reproduces
