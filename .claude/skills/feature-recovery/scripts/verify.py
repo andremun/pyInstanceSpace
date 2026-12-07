@@ -26,6 +26,7 @@ import argparse
 import csv
 import importlib.util
 import inspect
+import math
 import random
 import sys
 import time
@@ -80,6 +81,40 @@ _SHOW_UNDEFINED = 6
 _MIN_SPLIT = 2  # an interval shorter than this has no interior point to bisect
 
 
+def sig_digits(s: str) -> int:
+    """Significant digits a fixed-point cell was printed with (0 for a zero)."""
+    return len(s.strip().lstrip("+-").replace(".", "").lstrip("0"))
+
+
+def effective_decimals(strings: Sequence[str]) -> list[int | None]:
+    """Return the decimals each cell of a column really carries.
+
+    A writer that trims trailing zeros prints 0.40 as 0.4 and 0.00 as 0, so a
+    cell's own digits understate its precision, and a tolerance taken from
+    them alone accepts a wrong value: 0.49 passes against a cell printed as 0.
+    A writer at fixed significant figures prints fewer decimals at larger
+    magnitudes, so a column-wide count rejects the large rows. Take each
+    cell's decimals as at least what the column's significant figures imply
+    at its magnitude, capped at the column's largest decimal count; a zero
+    takes that largest count. Scientific notation stays None.
+    """
+    dec = [decimals(s) for s in strings]
+    fixed = [(s, d) for s, d in zip(strings, dec, strict=True) if d is not None]
+    if not fixed:
+        return dec
+    max_dec = max(d for _, d in fixed)
+    sig = max(sig_digits(s) for s, _ in fixed)
+    out: list[int | None] = []
+    for s, d in zip(strings, dec, strict=True):
+        if d is None:
+            out.append(None)
+            continue
+        x = abs(float(s))
+        implied = sig - math.floor(math.log10(x)) - 1 if x > 0 else max_dec
+        out.append(max(d, min(max_dec, max(0, implied))))
+    return out
+
+
 def tolerances(strings: Sequence[str], is_int: bool) -> NDArray[np.float64]:
     """Return the rounding tolerance for each cell of a column.
 
@@ -91,9 +126,8 @@ def tolerances(strings: Sequence[str], is_int: bool) -> NDArray[np.float64]:
         return np.full(len(strings), 1e-9)
     eps = float(np.finfo(float).eps)
     out: list[float] = []
-    for s in strings:
+    for s, d in zip(strings, effective_decimals(strings), strict=True):
         x = abs(float(s))
-        d = decimals(s)
         rounded = 1e-9 * max(1.0, x) if d is None else 0.5 * 10.0**-d * (1 + 1e-6)
         # A CSV written at full double precision prints the exact double, so the
         # rounding bound collapses below one ulp.  Never demand better than float
