@@ -8,7 +8,11 @@ explicit compatibility change.
 ## Current guidance
 
 - Use the repository [ISA skill](.claude/skills/instance-space-analysis/SKILL.md)
-  for running, interpreting or advising on an ISA analysis.
+  for running, interpreting or advising on an ISA analysis. `.claude/skills/`
+  also holds six task skills for the steps around a build: `feature-proposal`,
+  `feature-recovery`, `performance-thresholds`, `instance-space-interpretation`,
+  `instance-space-improvement` and `instance-generation`, each a `SKILL.md`
+  with optional `references/` and `scripts/`.
 - Read [the architecture](docs/architecture.md) for ownership and scientific
   invariants, and [CONTRIBUTING.md](CONTRIBUTING.md) for checks and documentation.
 - Current source and tests determine Python behavior. Current MATLAB main/master
