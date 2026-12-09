@@ -8,9 +8,9 @@ labels will PRELIM actually produce, and are they any good?
 
 Reads a standard ISA metadata CSV and takes its ``algo_*`` columns, plus a
 ``Source`` column when one is present. Its ``feature_*`` columns are read only
-to find the instances the build drops or fails on: a missing feature value
-stops the build just as a missing outcome does, and an infinite one is refused
-on loading.
+to find the instances the build drops or may fail on: a missing feature value
+can stop the build just as a missing outcome can, and an infinite one is
+refused on loading.
 
 Usage as a library::
 
@@ -296,7 +296,8 @@ def threshold_sweep(  # noqa: PLR0912
     # missing, then a feature column missing on DEFAULT_PRELIM_NAN_THRESHOLD or
     # more of the instances left (stages/preprocessing.py,
     # `remove_instances_with_many_missing_values`). Any other gap, in an outcome
-    # or a kept feature, stops the build partway, at SIFTED's KMeans or in PILOT.
+    # or a kept feature, stays in the data. Whether the build then stops, at
+    # SIFTED's KMeans, in PILOT or in PYTHIA, depends on what SIFTED keeps.
     # Count them on the file as read, then go on with the instances it keeps.
     dropped = np.isnan(y).all(axis=1)
     if xf.shape[1]:
@@ -413,7 +414,8 @@ def threshold_sweep(  # noqa: PLR0912
         warnings.warn(
             f"{n_incomplete} instance(s) have a missing outcome or feature value "
             f"({n_missing_outcome} an outcome) that preprocessing keeps. Training "
-            "data must be complete, so the build fails on them; an instance with "
+            "data must be complete, and the build may stop on them, depending "
+            "on what SIFTED keeps; an instance with "
             "every outcome or every feature missing is dropped instead, and so is "
             f"a feature missing on {DEFAULT_PRELIM_NAN_THRESHOLD:.0%} or more of "
             "the instances. Fill the gaps or drop those instances. The labels "

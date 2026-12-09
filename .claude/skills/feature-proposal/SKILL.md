@@ -173,16 +173,18 @@ all.
 1. **Degeneracy.** Drop a constant column — it carries no information — and
    note that at or above `prelim.nan_threshold`, 20% missing by default, the
    pipeline drops the column for you whatever you think of it. Below that
-   cut a missing value is fatal another way: preprocessing keeps the column,
-   but training features must be complete, so the build fails: partway
-   through, at SIFTED's clustering or in PILOT, for a missing value, and on
-   loading for an infinite one. Fill the gaps, or redefine the feature so
-   every instance has a value. A near-constant column is a warning, not a
-   rejection: a feature that is 1 on exactly the instances one algorithm
-   handles and 0 elsewhere is near-constant and perfect. Usually what the
-   imbalance costs is sample size, since the correlation rests on the
-   minority rows alone, so take it to the correlation check rather than
-   discarding it here.
+   cut a missing value is a problem of another kind: preprocessing keeps the
+   column, but training features must be complete, and nothing checks that.
+   What happens next depends on SIFTED. If its correlation filter drops the
+   column, the build runs and the gap never matters; if the column gets
+   further, the build stops at SIFTED's clustering, in PILOT or in PYTHIA.
+   An infinite value is refused on loading. Fill the gaps, or redefine the
+   feature so every instance has a value. A near-constant column is a
+   warning, not a rejection: a feature that is 1 on exactly the instances
+   one algorithm handles and 0 elsewhere is near-constant and perfect.
+   Usually what the imbalance costs is sample size, since the correlation
+   rests on the minority rows alone, so take it to the correlation check
+   rather than discarding it here.
 
    One kind of imbalance costs more than that, and a binary feature walks
    straight into it, so check the interquartile range as well. If the middle

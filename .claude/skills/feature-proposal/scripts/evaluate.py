@@ -510,12 +510,13 @@ def main() -> None:  # noqa: PLR0912
             alive[j] = False
             note = "  FAIL constant"
         elif np.isnan(v).any():
-            # Below the cut preprocessing keeps the column, and the build fails.
+            # Below the cut preprocessing keeps the column, and the gap reaches
+            # SIFTED: the build stops if the column gets past its filter.
             alive[j] = False
             incomplete[j] = True
             bad = np.flatnonzero(np.isnan(v))
             eg = ", ".join(ids[i] for i in bad[:3])
-            note = f"  FAIL {len(bad)} missing, so the build stops, e.g. {eg}"
+            note = f"  FAIL {len(bad)} missing, the build may stop, e.g. {eg}"
         elif iqr0 and bounding:
             alive[j] = False
             minority = f"{len(obs) - counts.max():9d}"
@@ -536,10 +537,11 @@ def main() -> None:  # noqa: PLR0912
             f"  A column missing on fewer rows than the {NAN_THRESHOLD:.0%} cut is "
             "worse off than one above it.\n"
             "  Preprocessing keeps it, but training features must be complete\n"
-            "  (docs_site/src/metadata-format.md): a NaN makes the build fail\n"
-            "  partway, at SIFTED's KMeans or in PILOT, and an infinite value is\n"
-            "  rejected on loading. Fill those values in, or redefine the feature\n"
-            "  so every instance has one.",
+            "  (docs_site/src/metadata-format.md) and nothing checks it. If\n"
+            "  SIFTED's correlation filter drops the column the gap never matters;\n"
+            "  if not, the build stops at SIFTED's KMeans, in PILOT or in PYTHIA.\n"
+            "  An infinite value is rejected on loading. Fill those values in, or\n"
+            "  redefine the feature so every instance has one.",
         )
     if bounding:
         print(
@@ -593,7 +595,7 @@ def main() -> None:  # noqa: PLR0912
         if stops.any():
             print(
                 "  existing features with missing or infinite values, left out. As "
-                "they stand\n  the build would fail: "
+                "they stand\n  the build may stop on them: "
                 + ", ".join(e for e, k in zip(enames, stops) if k),
             )
         keep = ~(dropped | stops)

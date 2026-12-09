@@ -251,9 +251,11 @@ before you commit to one. Three of its fields settle things on their own:
   performance of exactly zero").
 - `hasNegative` or `crossesZero` makes the relative ratio meaningless.
   `nInvalid` (infinite values anywhere in the file, rejected on loading)
-  or `nIncomplete` (instances with a missing outcome or feature value that
-  preprocessing keeps; `nMissingOutcome` of them miss an outcome) above 0
-  is worse: the build stops in either mode.
+  above 0 is worse: the build cannot start in either mode. `nIncomplete`
+  (instances with a missing outcome or feature value that preprocessing
+  keeps; `nMissingOutcome` of them miss an outcome) above 0 breaks the
+  requirement that training data be complete: the build may stop, or may
+  run on the gap, depending on what SIFTED keeps.
 - `safeRungInterval` and `pointMassNeighbourBelow` give the range an
   absolute value may occupy near a sentinel without swallowing real data.
   Read them before proposing anything near one; `cutoff - 1` is only safe

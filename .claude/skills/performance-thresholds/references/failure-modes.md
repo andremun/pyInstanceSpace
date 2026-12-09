@@ -39,8 +39,7 @@ Check `ybestZeroFrac`, `hasNegative` and `crossesZero` in `r.data` before
 proposing relative mode. Classification error where the best classifier
 reaches exactly 0.0 is the common case.
 
-`nInvalid` or `nIncomplete` above 0 is worse: the build stops in either
-mode.
+`nInvalid` above 0 is worse: the build cannot start in either mode.
 
 ## Censored metrics
 

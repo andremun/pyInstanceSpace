@@ -33,10 +33,11 @@ computed from the per-instance best. Read it first:
   have a missing outcome or feature value, and `nMissingOutcome` how many
   of them miss an outcome. A feature missing on 20% or more of the
   instances is dropped as a column instead, so its gaps are not counted.
-  **Above 0 the build fails**, at SIFTED's KMeans or in PILOT, since
-  training data must be complete. `nInvalid`, `nDropped` and the NaN
-  fractions describe the file as read; every other figure describes the
-  instances that remain;
+  **Above 0 the data breaks the rule that training data be complete.**
+  Nothing checks it: depending on what SIFTED keeps, the build stops at
+  SIFTED's KMeans, in PILOT or in PYTHIA, or runs on with the gap.
+  `nInvalid`, `nDropped` and the NaN fractions describe the file as read;
+  every other figure describes the instances that remain;
 - `pointMassValue` / `pointMassFrac` — censoring and timeout detection;
 - `pointMassNeighbourBelow` / `pointMassNeighbourAbove` and
   `safeRungInterval` — the nearest genuine values either side of that mass,
