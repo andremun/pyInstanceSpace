@@ -4,14 +4,16 @@ import warnings
 
 import numpy as np
 import pytest
-from shapely.geometry import MultiPoint, MultiPolygon
+from shapely.geometry import MultiPoint, MultiPolygon, Polygon
 
 from instancespace.data.model import pointwise_covers
 from instancespace.utils.alpha_shape import (
     AlphaShape2D,
     AlphaShape3D,
     TetrahedralMesh,
-    legacy_alpha_shape,
+    _one_region_radius,
+    legacy_boundary,
+    remove_slivers,
 )
 
 EXPECTED_COMPONENTS = 2
@@ -94,18 +96,242 @@ def test_degenerate_point_cloud_has_no_alpha_shape() -> None:
     assert AlphaShape2D.from_points(collinear) is None
 
 
-def test_legacy_inverse_alpha_path_is_local_and_warning_free() -> None:
-    """Legacy inverse-alpha behavior avoids the former matrix warning."""
-    points = np.array(
+# Reference values from MATLAB R2026b: criticalAlpha(alphaShape(P), 'one-region')
+# and the area returned by [K, V] = boundary(P, 1).
+# Forty uniform points whose one-region shape has a gap enclosed by parts that
+# touch only at a vertex. MATLAB fills that gap; the raw alpha shape area is
+# 0.4292161682.
+PINCHED_POINTS = np.array(
+    [
+        [0.011024, 0.455611],
+        [0.014427, 0.314397],
+        [0.113251, 0.122617],
+        [0.172808, 0.113317],
+        [0.174486, 0.532658],
+        [0.224786, 0.695724],
+        [0.246906, 0.147804],
+        [0.248591, 0.891946],
+        [0.280458, 0.066237],
+        [0.283055, 0.506934],
+        [0.302727, 0.134885],
+        [0.320105, 0.564161],
+        [0.323063, 0.579653],
+        [0.349589, 0.698769],
+        [0.390626, 0.452411],
+        [0.403408, 0.239376],
+        [0.411829, 0.165995],
+        [0.412498, 0.925971],
+        [0.412797, 0.941271],
+        [0.476362, 0.892839],
+        [0.489747, 0.435163],
+        [0.544283, 0.348708],
+        [0.621998, 0.16566],
+        [0.623708, 0.342393],
+        [0.640334, 0.670008],
+        [0.645786, 0.111741],
+        [0.680415, 0.448426],
+        [0.708543, 0.194115],
+        [0.708652, 0.787174],
+        [0.743658, 0.227247],
+        [0.75157, 0.752944],
+        [0.75376, 0.29981],
+        [0.767876, 0.111277],
+        [0.777286, 0.181251],
+        [0.778826, 0.214368],
+        [0.845344, 0.072598],
+        [0.869904, 0.420661],
+        [0.959855, 0.612225],
+        [0.983846, 0.100074],
+        [0.985971, 0.151074],
+    ],
+    dtype=np.double,
+)
+PINCHED_ONE_REGION_RADIUS = 0.169189911038843
+PINCHED_BOUNDARY_AREA = 0.5254361141345
+# Points on a 0.1 lattice. Many circumradii are equal in exact arithmetic but
+# differ by a few units in the last place; MATLAB treats them as ties.
+LATTICE_POINTS = 0.1 * np.array(
+    [
+        [1, 9],
+        [1, 10],
+        [2, 1],
+        [2, 2],
+        [2, 5],
+        [2, 9],
+        [3, 3],
+        [3, 4],
+        [3, 5],
+        [3, 7],
+        [3, 8],
+        [5, 2],
+        [5, 3],
+        [5, 5],
+        [5, 6],
+        [6, 3],
+        [6, 4],
+        [6, 6],
+        [6, 9],
+        [7, 5],
+        [7, 7],
+        [8, 2],
+        [8, 9],
+        [9, 2],
+        [9, 3],
+        [9, 4],
+        [9, 7],
+        [9, 9],
+        [10, 2],
+    ],
+    dtype=np.double,
+)
+LATTICE_BOUNDARY_AREA = 0.45
+
+
+def test_one_region_radius_matches_matlab_critical_alpha() -> None:
+    """The legacy alpha is MATLAB's one-region critical alpha, not a constant."""
+    shape = AlphaShape2D.from_points(PINCHED_POINTS)
+
+    assert shape is not None
+    radius = _one_region_radius(
+        shape.simplices,
+        shape.circumradii,
+        shape.critical_radius,
+    )
+    assert radius == pytest.approx(PINCHED_ONE_REGION_RADIUS, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "circumradii",
+    [
+        pytest.param([1.0, 1.0], id="disconnected-regions"),
+        pytest.param([1.0, np.inf], id="degenerate-triangle"),
+    ],
+)
+def test_one_region_radius_is_none_without_a_covering_region(
+    circumradii: list[float],
+) -> None:
+    """No radius qualifies if finite triangles never join into one region.
+
+    A triangle with an infinite circumradius cannot be added at any radius, so
+    the points that only it covers stay outside.
+    """
+    simplices = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int_)
+    radii = np.array(circumradii, dtype=np.double)
+
+    assert _one_region_radius(simplices, radii, float(np.max(radii))) is None
+
+
+def test_legacy_boundary_fills_vertex_pinched_gaps_like_matlab() -> None:
+    """Gaps enclosed through a shared vertex are filled, as by HoleThreshold."""
+    geometry = legacy_boundary(PINCHED_POINTS)
+
+    assert geometry.area == pytest.approx(PINCHED_BOUNDARY_AREA, rel=1e-12)
+    parts = geometry.geoms if isinstance(geometry, MultiPolygon) else [geometry]
+    assert all(not part.interiors for part in parts)
+
+
+def test_legacy_boundary_treats_roundoff_radii_as_ties() -> None:
+    """Lattice triangles with equal radii are all kept, matching MATLAB."""
+    geometry = legacy_boundary(LATTICE_POINTS)
+
+    assert geometry.area == pytest.approx(LATTICE_BOUNDARY_AREA, rel=1e-12)
+
+
+def test_legacy_boundary_adapts_to_coordinate_scale() -> None:
+    """Scaling the points scales the boundary; no fixed alpha is involved."""
+    scale = 10.0
+
+    small = legacy_boundary(PINCHED_POINTS)
+    large = legacy_boundary(PINCHED_POINTS * scale)
+
+    assert large.area == pytest.approx(small.area * scale**2, rel=1e-12)
+
+
+def test_legacy_boundary_uses_hull_for_small_or_convex_sets() -> None:
+    """Few points, or a one-region alpha near the largest, give the hull."""
+    triangle = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=np.double)
+    square = np.array(
         [[0.0, 0.0], [0.2, 0.0], [0.2, 0.2], [0.0, 0.2]],
         dtype=np.double,
     )
 
     with warnings.catch_warnings():
-        warnings.simplefilter("error", PendingDeprecationWarning)
-        geometry = legacy_alpha_shape(points, 2.15)
+        warnings.simplefilter("error")
+        triangle_shape = legacy_boundary(triangle)
+        square_shape = legacy_boundary(square)
 
-    assert geometry.area == pytest.approx(MultiPoint(points).convex_hull.area)
+    assert triangle_shape.area == pytest.approx(0.5)
+    assert square_shape.area == pytest.approx(MultiPoint(square).convex_hull.area)
+
+
+def test_legacy_boundary_returns_empty_for_collinear_points() -> None:
+    """Collinear points have no area, as MATLAB boundary returns no facets."""
+    points = np.array(
+        [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]],
+        dtype=np.double,
+    )
+
+    assert legacy_boundary(points).is_empty
+
+
+# Areas below are MATLAB R2026b rmslivers(polyshape(...), 5e-2).
+SLIVER_TOLERANCE = 0.05
+
+
+@pytest.mark.parametrize(
+    ("bump", "expected_area"),
+    [
+        pytest.param([(1, 0.48), (2, 0.5), (1, 0.52)], 1.0, id="thin-spike"),
+        pytest.param([(1, 0.48), (0.5, 0.5), (1, 0.52)], 1.0, id="thin-notch"),
+        pytest.param([(1, 0.45), (2, 0.5), (1, 0.55)], 1.05, id="wide-spike"),
+        pytest.param(
+            [(1, 0.48), (2, 0.48), (2, 0.52), (1, 0.52)],
+            1.0,
+            id="thin-strip",
+        ),
+        pytest.param(
+            [(1, 0.47), (2, 0.47), (2, 0.53), (1, 0.53)],
+            1.06,
+            id="wide-strip",
+        ),
+        # Every vertex is shallow, so the run goes although it bulges by 0.07.
+        pytest.param([(1.04, 0.25), (1.07, 0.5), (1.04, 0.75)], 1.0, id="shallow-run"),
+    ],
+)
+def test_remove_slivers_matches_matlab_on_a_square(
+    bump: list[tuple[float, float]],
+    expected_area: float,
+) -> None:
+    """Features narrower than the tolerance go; wider ones stay exactly."""
+    square = Polygon([(0, 0), (1, 0), *bump, (1, 1), (0, 1)])
+
+    cleaned = remove_slivers(square, SLIVER_TOLERANCE)
+
+    assert cleaned.area == pytest.approx(expected_area, rel=1e-12)
+    assert remove_slivers(Polygon(square.exterior.coords[::-1]), 0.05).equals(cleaned)
+
+
+def test_remove_slivers_matches_matlab_on_a_cluster_outline() -> None:
+    """The boundary and sliver steps together reproduce MATLAB's outline."""
+    outline = legacy_boundary(PINCHED_POINTS)
+
+    cleaned = remove_slivers(outline, SLIVER_TOLERANCE)
+
+    assert cleaned.area == pytest.approx(0.498687248702, rel=1e-12)
+
+
+def test_remove_slivers_drops_thin_parts_and_keeps_the_rest() -> None:
+    """A thin part disappears, a thin hole closes and a wide hole stays."""
+    hole = [(0.4, 0.4), (0.4, 0.6), (0.6, 0.6), (0.6, 0.4)]
+    thin_hole = [(0.1, 0.1), (0.1, 0.9), (0.12, 0.9), (0.12, 0.1)]
+    body = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)], [hole, thin_hole])
+    thin = Polygon([(2, 0), (3, 0), (3, 0.04), (2, 0.04)])
+
+    cleaned = remove_slivers(MultiPolygon([body, thin]), SLIVER_TOLERANCE)
+
+    assert cleaned.area == pytest.approx(0.96)
+    assert remove_slivers(thin, SLIVER_TOLERANCE).is_empty
+    assert remove_slivers(thin, 0.0) is thin
 
 
 def _unit_tetrahedron() -> np.ndarray:  # type: ignore[type-arg]

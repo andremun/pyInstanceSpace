@@ -94,7 +94,8 @@
     "contra": "For legacy TRACE, remove contradictions between best-algorithm footprints. The sequential trimming can be sensitive to small coordinate changes. Not used by TRACE3.",
     "min_instances": "Positive TRACE3 support threshold. A footprint requires more than this number of distinct supporting points, together with full-dimensional geometry.",
     "min_area_frac": "TRACE3 minimum measure as a fraction of the training-space area or volume, in [0, 1]. Smaller candidate footprints are discarded.",
-    "boundary_tolerance": "Finite nonnegative Euclidean distance in projected-coordinate units. Zero includes exact boundaries; a positive value also includes points within that distance of edges/faces, including hole boundaries. Saved with the fitted model and reused for exploration; geometry area/volume is unchanged."
+    "boundary_tolerance": "Finite nonnegative Euclidean distance in projected-coordinate units. Zero includes exact boundaries; a positive value also includes points within that distance of edges/faces, including hole boundaries. Saved with the fitted model and reused for exploration; geometry area/volume is unchanged.",
+    "sliver_tolerance": "Legacy TRACE only. Finite nonnegative width, in projected-coordinate units, below which spikes, notches and slivers are removed from each cluster outline, as MATLAB rmslivers does. Zero keeps the outline unchanged."
   },
   "outputs": {
     "csv": "Caller output preference. Built-in file creation requires Model.save_to_csv; build does not automatically export files from this flag.",

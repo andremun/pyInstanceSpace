@@ -16,7 +16,7 @@ The TRACE stage has several key steps:
 2. Generate geometric footprints representing algorithm performance.
 3. Detect and resolve contradictions between algorithm footprints.
 4. Compute performance metrics such as area, density, and purity for each footprint.
-5. Optionally smoothen the polygonal boundaries for more refined footprint shapes.
+5. Remove slivers left when the cluster outlines of a footprint are joined.
 
 This module is structured around the `Trace` class, which encapsulates the entire
 process of footprint estimation and performance evaluation. Methods are provided
@@ -44,7 +44,7 @@ Functions
 ---------
 from_polygon(polygon, z, y_bin, smoothen=False):
     A function to create a Footprint object from a given polygon and corresponding
-    instance data, optionally smoothing the polygon borders.
+    instance data, optionally removing slivers from the polygon borders.
 """
 
 import multiprocessing
@@ -73,7 +73,8 @@ from instancespace.utils.alpha_shape import (
     AlphaShape2D,
     AlphaShape3D,
     TetrahedralMesh,
-    legacy_alpha_shape,
+    legacy_boundary,
+    remove_slivers,
 )
 from instancespace.utils.numerics import matlab_round
 
@@ -1310,7 +1311,10 @@ class TraceStage(
         if polydata.shape[0] < POLYGON_MIN_POINT_REQUIREMENT:
             return None
 
-        polygon = legacy_alpha_shape(polydata, 2.15).simplify(0.05)
+        polygon = remove_slivers(
+            legacy_boundary(polydata),
+            self.opts.sliver_tolerance,
+        )
 
         if not np.all(y_bin):
             if polygon.is_empty:

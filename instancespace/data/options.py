@@ -85,6 +85,7 @@ from instancespace.data.default_options import (
     DEFAULT_TRACE_MIN_AREA_FRAC,
     DEFAULT_TRACE_MIN_INSTANCES,
     DEFAULT_TRACE_PURITY,
+    DEFAULT_TRACE_SLIVER_TOLERANCE,
     DEFAULT_TRACE_USE_SIM,
 )
 
@@ -790,6 +791,10 @@ class TraceOptions:
         includes exact boundaries; a positive value also includes points within that
         distance of edges/faces, including hole boundaries. Saved with the fitted
         model and reused for exploration; geometry area/volume is unchanged.
+    sliver_tolerance : float
+        Legacy TRACE only. Finite nonnegative width, in projected-coordinate units,
+        below which spikes, notches and slivers are removed from each cluster outline,
+        as MATLAB rmslivers does. Zero keeps the outline unchanged.
     """
 
     use_sim: bool
@@ -799,6 +804,7 @@ class TraceOptions:
     min_instances: int = DEFAULT_TRACE_MIN_INSTANCES
     min_area_frac: float = DEFAULT_TRACE_MIN_AREA_FRAC
     boundary_tolerance: float = 0.0
+    sliver_tolerance: float = DEFAULT_TRACE_SLIVER_TOLERANCE
 
     def __init__(
         self,
@@ -809,6 +815,7 @@ class TraceOptions:
         min_instances: int = DEFAULT_TRACE_MIN_INSTANCES,
         min_area_frac: float = DEFAULT_TRACE_MIN_AREA_FRAC,
         boundary_tolerance: float = 0.0,
+        sliver_tolerance: float = DEFAULT_TRACE_SLIVER_TOLERANCE,
     ) -> None:
         """Resolve the method-aware purity default."""
         resolved_method = _normalize_member(
@@ -828,6 +835,7 @@ class TraceOptions:
         object.__setattr__(self, "min_instances", min_instances)
         object.__setattr__(self, "min_area_frac", min_area_frac)
         object.__setattr__(self, "boundary_tolerance", boundary_tolerance)
+        object.__setattr__(self, "sliver_tolerance", sliver_tolerance)
         _validate_trace_options(self)
 
     @staticmethod
@@ -839,6 +847,7 @@ class TraceOptions:
         min_instances: int = DEFAULT_TRACE_MIN_INSTANCES,
         min_area_frac: float = DEFAULT_TRACE_MIN_AREA_FRAC,
         boundary_tolerance: float = 0.0,
+        sliver_tolerance: float = DEFAULT_TRACE_SLIVER_TOLERANCE,
     ) -> TraceOptions:
         """Instantiate with default values."""
         return TraceOptions(
@@ -849,6 +858,7 @@ class TraceOptions:
             min_instances=min_instances,
             min_area_frac=min_area_frac,
             boundary_tolerance=boundary_tolerance,
+            sliver_tolerance=sliver_tolerance,
         )
 
 
@@ -1382,6 +1392,11 @@ def _validate_trace_options(options: TraceOptions) -> None:
         options.boundary_tolerance,
         zero_allowed=True,
     )
+    _check_positive(
+        "trace.sliverTolerance",
+        options.sliver_tolerance,
+        zero_allowed=True,
+    )
 
 
 @dataclass(frozen=True)
@@ -1673,6 +1688,7 @@ class InstanceSpaceOptions:
                     "mininstances": "min_instances",
                     "minareafrac": "min_area_frac",
                     "boundarytolerance": "boundary_tolerance",
+                    "slivertolerance": "sliver_tolerance",
                 },  # mapping the 'pi' in JSON to the 'purity' in TraceOptions
             ),
             outputs=InstanceSpaceOptions._load_dataclass(

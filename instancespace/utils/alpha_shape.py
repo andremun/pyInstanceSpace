@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -13,7 +12,8 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial import Delaunay, QhullError
-from shapely.geometry import MultiLineString, MultiPoint, MultiPolygon, Polygon
+from shapely import make_valid
+from shapely.geometry import MultiPoint, MultiPolygon, Polygon
 from shapely.ops import polygonize, unary_union
 
 type Polygon2D = Polygon | MultiPolygon
@@ -22,6 +22,13 @@ THREE_DIMENSIONS = 3
 TRIANGLE_POINT_COUNT = 3
 TETRAHEDRON_POINT_COUNT = 4
 LEGACY_CONVEX_HULL_LIMIT = 4
+# MATLAB boundary() uses the convex hull when the one-region alpha is this close,
+# relative to the largest alpha in the spectrum, to the largest alpha.
+LEGACY_HULL_RELATIVE_GAP = 1e-3
+# Circumradii that are equal in exact arithmetic (for example on a lattice) can
+# differ by a few units in the last place. Legacy boundaries treat radii within
+# this relative roundoff of the selected alpha as ties, as MATLAB does.
+LEGACY_RADIUS_ROUNDOFF = 64.0 * float(np.finfo(np.double).eps)
 # Barycentric coordinates are dimensionless. Values within this ambiguity band
 # are resolved with exact predicates; the band is not an inclusion tolerance.
 BARYCENTRIC_TOLERANCE = 1e-10
@@ -687,43 +694,193 @@ class AlphaShape3D:
         )
 
 
-def legacy_alpha_shape(
-    points: NDArray[np.double],
-    alpha: float,
-) -> Polygon2D:
-    """Match the third-party inverse-alpha convention used by legacy TRACE."""
-    unique_points = np.unique(np.asarray(points, dtype=np.double), axis=0)
-    if unique_points.shape[0] < LEGACY_CONVEX_HULL_LIMIT or alpha <= 0:
-        hull = MultiPoint(unique_points).convex_hull
-        return (
-            cast(Polygon2D, hull)
-            if isinstance(hull, Polygon | MultiPolygon)
-            else Polygon()
+def _one_region_radius(
+    simplices: NDArray[np.int_],
+    circumradii: NDArray[np.double],
+    floor: float,
+) -> float | None:
+    """Return MATLAB's ``criticalAlpha(shp, 'one-region')`` circumradius.
+
+    This is the smallest spectrum radius, no smaller than the all-points radius
+    ``floor``, at which the inclusive alpha complex forms one vertex-connected
+    region. Simplices are added in increasing radius order and regions are
+    tracked with a union-find, so the search is near-linear in the number of
+    triangles.
+    """
+    order = np.argsort(circumradii, kind="stable")
+    parents: dict[int, int] = {}
+    vertex_owner: dict[int, int] = {}
+    n_regions = 0
+
+    def find(index: int) -> int:
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    for position, simplex_index_value in enumerate(order):
+        simplex_index = int(simplex_index_value)
+        radius = float(circumradii[simplex_index])
+        if not np.isfinite(radius):
+            break
+        parents[simplex_index] = simplex_index
+        n_regions += 1
+        for vertex_value in simplices[simplex_index]:
+            owner = vertex_owner.setdefault(int(vertex_value), simplex_index)
+            left, right = find(simplex_index), find(owner)
+            if left != right:
+                parents[right] = left
+                n_regions -= 1
+        next_radius = (
+            float(circumradii[int(order[position + 1])])
+            if position + 1 < order.size
+            else np.inf
         )
+        tie_limit = radius * (1.0 + LEGACY_RADIUS_ROUNDOFF)
+        if next_radius > tie_limit and tie_limit >= floor and n_regions == 1:
+            return radius
+    return None
+
+
+def legacy_boundary(points: NDArray[np.double]) -> Polygon2D:
+    """Return the region enclosed by MATLAB ``boundary(points, 1)``.
+
+    Legacy TRACE (``TRACE_legacy.m``) outlines each DBSCAN cluster with
+    ``boundary(P, 1)``. With shrink factor 1, MATLAB builds the alpha shape at
+    its one-region critical alpha, fills every hole and returns the outer
+    boundary. When that alpha is within ``LEGACY_HULL_RELATIVE_GAP`` of the
+    largest alpha in the spectrum, MATLAB uses the convex hull instead. The
+    alpha therefore adapts to the scale and spacing of each cluster.
+    """
+    unique_points = np.unique(np.asarray(points, dtype=np.double), axis=0)
+    if unique_points.shape[0] < LEGACY_CONVEX_HULL_LIMIT:
+        return _convex_hull(unique_points)
 
     shape = AlphaShape2D.from_points(unique_points)
     if shape is None:
         return Polygon()
 
-    edges: set[tuple[int, int]] = set()
-    perimeter_edges: set[tuple[int, int]] = set()
-    for simplex, circumradius in zip(
+    largest_radius = float(shape.spectrum[0])
+    radius = _one_region_radius(
         shape.simplices,
         shape.circumradii,
-        strict=True,
-    ):
-        if circumradius >= 1.0 / alpha:
-            continue
-        for edge_values in itertools.combinations(simplex, 2):
-            edge = (int(edge_values[0]), int(edge_values[1]))
-            if edge not in edges:
-                edges.add(edge)
-                perimeter_edges.add(edge)
-            else:
-                perimeter_edges.discard(edge)
-
-    linework = MultiLineString(
-        [unique_points[np.asarray(edge, dtype=np.int_)] for edge in perimeter_edges],
+        shape.critical_radius,
     )
-    geometry = _polygonal_geometry(unary_union(list(polygonize(linework))))
-    return geometry if geometry is not None else Polygon()
+    if radius is None or (
+        largest_radius - radius < LEGACY_HULL_RELATIVE_GAP * largest_radius
+    ):
+        return _convex_hull(unique_points)
+
+    # The radius belongs to a retained triangle, so the complex is never empty.
+    geometry = cast(
+        Polygon2D,
+        shape.geometry(radius * (1.0 + LEGACY_RADIUS_ROUNDOFF)),
+    )
+    # Fill holes as MATLAB's HoleThreshold does. Polygonizing the noded outer
+    # rings also closes gaps enclosed by parts that touch only at a vertex,
+    # which Shapely does not represent as interior rings.
+    parts = geometry.geoms if isinstance(geometry, MultiPolygon) else [geometry]
+    faces = polygonize(unary_union([part.exterior for part in parts]))
+    filled = cast(Polygon2D, unary_union(list(faces)))
+    filled_parts = filled.geoms if isinstance(filled, MultiPolygon) else [filled]
+    result = _polygonal_geometry(
+        unary_union([Polygon(part.exterior) for part in filled_parts]),
+    )
+    return result if result is not None else Polygon()
+
+
+def remove_slivers(polygon: Polygon2D, tolerance: float) -> Polygon2D:
+    """Remove parts of each outline narrower than ``tolerance``.
+
+    Reproduces MATLAB ``rmslivers`` for the outlines legacy TRACE builds. A
+    vertex is dropped when it, or a neighbour, lies within ``tolerance`` of the
+    line through the other two. This removes spikes, notches and slivers, and
+    whole rings that are thinner than the tolerance. Unlike Douglas-Peucker
+    simplification it tests consecutive vertices only, not the distance to the
+    original outline, so a run of individually shallow vertices can be removed
+    even where it bulges by more than the tolerance. A zero tolerance returns
+    the polygon unchanged.
+    """
+    if tolerance <= 0 or polygon.is_empty:
+        return polygon
+    parts = polygon.geoms if isinstance(polygon, MultiPolygon) else [polygon]
+    cleaned: list[Polygon2D] = []
+    for part in parts:
+        shell = _clean_ring(np.asarray(part.exterior.coords)[:-1], tolerance)
+        if shell is None:
+            continue
+        for interior in part.interiors:
+            hole = _clean_ring(np.asarray(interior.coords)[:-1], tolerance)
+            if hole is not None:
+                shell = shell.difference(hole)
+        cleaned.append(shell)
+    result = _polygonal_geometry(unary_union(cleaned)) if cleaned else None
+    return result if result is not None else Polygon()
+
+
+def _clean_ring(ring: NDArray[np.double], tolerance: float) -> Polygon2D | None:
+    """Drop the sliver vertices of one open ring, or return None if none is left.
+
+    Vertices are visited counter-clockwise from the lexicographically smallest
+    one, which is where MATLAB ``boundary`` starts for the sorted points TRACE
+    passes to it. After each removal the previous vertex is tested again. The
+    pass ends at the first vertex already found to be sound, so the start and
+    the direction affect the result and are part of the parity contract.
+    """
+    if not Polygon(ring).exterior.is_ccw:
+        ring = ring[::-1]
+    start = int(np.lexsort((ring[:, 1], ring[:, 0]))[0])
+    vertices = np.roll(ring, -start, axis=0)
+    size = len(vertices)
+    following = [(index + 1) % size for index in range(size)]
+    previous = [(index - 1) % size for index in range(size)]
+    sound = [False] * size
+
+    def drop(index: int) -> int:
+        before, after = previous[index], following[index]
+        following[before], previous[after] = after, before
+        sound[before] = False
+        return before
+
+    current = 0
+    while not sound[current] and following[current] != previous[current]:
+        before, after = previous[current], following[current]
+        if float(np.hypot(*(vertices[before] - vertices[after]))) <= tolerance:
+            # A spike or notch narrower than the tolerance: close its mouth.
+            drop(after)
+            current = drop(current)
+        elif _is_sliver(vertices[[before, current, after]], tolerance):
+            current = drop(current)
+        else:
+            sound[current] = True
+            current = after
+
+    kept = [current]
+    while following[kept[-1]] != current:
+        kept.append(following[kept[-1]])
+    if len(kept) < TRIANGLE_POINT_COUNT:
+        return None
+    return _polygonal_geometry(make_valid(Polygon(vertices[kept])))
+
+
+def _is_sliver(triangle: NDArray[np.double], tolerance: float) -> bool:
+    """Whether the middle point lies within tolerance of the line of the others.
+
+    The middle point is the one between the other two along the coordinate in
+    which the first two points differ most. The caller has already handled first
+    and last points within ``tolerance``, so the line always has a length.
+    """
+    first, second = triangle[0], triangle[1]
+    axis = int(abs(first[0] - second[0]) <= abs(first[1] - second[1]))
+    low, middle, high = triangle[np.argsort(triangle[:, axis], kind="stable")]
+    span, offset = high - low, middle - low
+    length = float(np.hypot(*span))
+    return abs(float(span[0] * offset[1] - span[1] * offset[0])) < tolerance * length
+
+
+def _convex_hull(points: NDArray[np.double]) -> Polygon2D:
+    """Return the polygonal convex hull of the points, or an empty polygon."""
+    hull = MultiPoint(points).convex_hull
+    return (
+        cast(Polygon2D, hull) if isinstance(hull, Polygon | MultiPolygon) else Polygon()
+    )

@@ -29,7 +29,7 @@ def snippets(path: Path) -> list[str]:
 
 def test_all_options_have_source_and_website_descriptions() -> None:
     options = InstanceSpaceOptions.default()
-    assert site.check_catalog() == 74
+    assert site.check_catalog() == 75
     for group in fields(options):
         value = getattr(options, group.name)
         doc = type(value).__doc__ or ""
@@ -144,7 +144,7 @@ def test_full_site_preserves_reference_links_and_option_text(tmp_path: Path) -> 
     assert site.check_links(output) == 42
     pages = site.inventory(output)
     option_page = pages[(output / "options-reference.html").resolve()]
-    assert len([name for name in option_page.ids if name.startswith("opts-")]) == 74
+    assert len([name for name in option_page.ids if name.startswith("opts-")]) == 75
     assert "Model.save_to_csv" in " ".join(option_page.words)
     api_page = pages[(output / "api/instancespace/data/options.html").resolve()]
     assert "PythiaOptions" in api_page.ids

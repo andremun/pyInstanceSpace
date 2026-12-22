@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Legacy TRACE outlines each DBSCAN cluster with MATLAB's `boundary(P, 1)`
+  rule: the one-region critical alpha of the cluster, with holes filled. It
+  replaces a fixed alpha of 2.15 in inverse-circumradius units, which kept only
+  triangles with circumradius below about 0.465 projected units regardless of
+  the scale or spacing of the data (#374). On 240 point sets compared with
+  MATLAB R2026b, boundary areas agree to 1e-9 relative in 239; the other is a
+  lattice whose Delaunay triangulation is not unique. On the TRACE regression
+  data, this and the sliver changes below reduce the largest good-footprint
+  area difference from MATLAB `TRACE_legacy` from 30% to 0.01%.
+- Legacy TRACE removes outline slivers as MATLAB `rmslivers` does, instead of
+  applying Douglas-Peucker `simplify(0.05)` (#374). The new
+  `trace.sliver_tolerance` option (`sliverTolerance` in JSON) sets the width;
+  its default, 0.05, is the value in `TRACE_legacy.m`, and 0 disables the step.
+  On 300 point sets, the resulting outline area equals MATLAB's in 296, against
+  131 before; the largest remaining difference is 0.24%.
+- Legacy TRACE cleans the joined footprint with the same sliver removal at
+  0.01, as MATLAB does, instead of buffering it out and in by 0.01 (#374). The
+  buffer moved the edges enough to exclude instances lying exactly on them,
+  which biased element counts, density and purity. On the TRACE regression data
+  the good-performance footprints now contain the same instances as MATLAB's.
+  Best-algorithm footprints also match when `trace.contra` is false; with it
+  enabled, some still differ because of the sequential contradiction trimming.
+- Compatibility: Behavior-changing. Legacy footprints (the default TRACE
+  method) become larger or smaller, which changes their area, density and
+  purity and the footprints exported to MATILDA. TRACE3 is unchanged. Rebuild
+  a model to obtain the new footprints; an archived model keeps its stored
+  geometry.
 - Require Pillow 13.0.0 or later and update the lockfile from 12.3.0 to
   13.0.0 to address image decoding, memory safety and Ghostscript advisories.
   This minimum also applies to fresh package installations.
