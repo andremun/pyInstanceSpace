@@ -17,12 +17,16 @@ import pandas as pd
 from numpy.typing import NDArray
 from shapely.geometry import MultiPolygon, Polygon
 
-from instancespace.utils.alpha_shape import TetrahedralMesh
+from instancespace.utils.alpha_shape import TetrahedralMesh, remove_slivers
 from instancespace.utils.boundary import boundary_faces
 from instancespace.utils.footprint_membership import footprint_covers
 
 if TYPE_CHECKING:
     from instancespace.stages.pilot_viewpoint import PilotViewpointResult
+
+# MATLAB TRACE_legacy.m calls rmslivers(footprint.polygon, 1e-2) on the joined
+# cluster outlines, after trace.sliver_tolerance has been applied to each one.
+LEGACY_FOOTPRINT_SLIVER_TOLERANCE = 0.01
 
 
 def pointwise_covers(
@@ -439,7 +443,8 @@ class Footprint:
         y_bin : NDArray[np.bool_]
             Binary array indicating the points corresponding to the footprint.
         smoothen : bool, optional
-            Indicates if the polygon borders need to be smoothened, by default False.
+            Remove slivers narrower than ``LEGACY_FOOTPRINT_SLIVER_TOLERANCE``, as
+            legacy TRACE does once the cluster outlines are joined. False by default.
         boundary_tolerance : float, optional
             Inclusive Euclidean boundary distance in projection units; default zero.
 
@@ -455,7 +460,7 @@ class Footprint:
             if isinstance(polygon, TetrahedralMesh):
                 msg = "Three-dimensional TRACE meshes cannot be polygon-smoothed."
                 raise ValueError(msg)
-            polygon = polygon.buffer(0.01).buffer(-0.01)
+            polygon = remove_slivers(polygon, LEGACY_FOOTPRINT_SLIVER_TOLERANCE)
 
         if polygon.is_empty:
             return cls(None, 0, 0, 0, 0, 0)

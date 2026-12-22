@@ -16,8 +16,14 @@ from numpy.typing import NDArray
 from pandas.testing import assert_frame_equal
 from shapely.geometry import MultiPolygon, Polygon
 
+from instancespace.data.default_options import DEFAULT_TRACE_SLIVER_TOLERANCE
 from instancespace.data.model import Footprint
-from instancespace.data.options import GeneralOptions, ParallelOptions, TraceOptions
+from instancespace.data.options import (
+    GeneralOptions,
+    InstanceSpaceOptions,
+    ParallelOptions,
+    TraceOptions,
+)
 from instancespace.stages.trace import TraceInputs, TraceOutputs, TraceStage
 
 
@@ -613,6 +619,22 @@ def test_from_polygon_normalises_empty_geometry() -> None:
     assert footprint == Footprint(None, 0, 0, 0, 0, 0)
 
 
+def test_joined_footprint_keeps_instances_on_its_corners() -> None:
+    """Sliver removal leaves sound vertices exactly where the instances are."""
+    z = np.array([[0.1, 0.1], [1.3, 0.2], [0.9, 1.7], [0.2, 1.1]], dtype=np.double)
+    thin = Polygon([(3.0, 0.0), (4.0, 0.0), (4.0, 0.005), (3.0, 0.005)])
+
+    footprint = Footprint.from_polygon(
+        MultiPolygon([Polygon(z), thin]),
+        z,
+        np.ones(z.shape[0], dtype=np.bool_),
+        smoothen=True,
+    )
+
+    assert footprint.elements == z.shape[0]
+    assert footprint.area == pytest.approx(Polygon(z).area)
+
+
 def test_from_polygon_counts_boundary_points() -> None:
     """Footprint metrics include boundary instances like MATLAB ``isinterior``."""
     polygon = Polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
@@ -645,3 +667,25 @@ def test_dbscan_returns_integer_cluster_labels() -> None:
 
     assert np.issubdtype(labels.dtype, np.integer)
     np.testing.assert_array_equal(labels, np.array([1, 1, -1], dtype=np.int_))
+
+
+def test_sliver_tolerance_option_reaches_the_legacy_outline() -> None:
+    """The option is read from JSON names and controls the cluster outline."""
+    spike = np.array(
+        [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 1.03], [0.5, 0.5]],
+        dtype=np.double,
+    )
+    y_bin = np.ones(spike.shape[0], dtype=np.bool_)
+    default = InstanceSpaceOptions.from_dict({"trace": {}}).trace
+    disabled = InstanceSpaceOptions.from_dict({"trace": {"sliverTolerance": 0}}).trace
+    assert default.sliver_tolerance == DEFAULT_TRACE_SLIVER_TOLERANCE
+
+    stage = _trace_for_geometry(spike)
+    areas = []
+    for options in (default, disabled):
+        stage.opts = options
+        polygon = stage.fit_poly(spike, y_bin)
+        assert polygon is not None
+        areas.append(polygon.area)
+
+    assert areas == pytest.approx([1.0, 1.015])

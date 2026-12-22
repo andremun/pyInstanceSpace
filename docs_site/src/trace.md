@@ -17,6 +17,8 @@ TRACE constructs good-performance, best-algorithm and hard-instance footprints. 
 
 Python defaults to `method="legacy"`, a 2D DBSCAN/polygon method with optional contradiction removal. Select `method="trace3"` for 2D/3D alpha-shape footprints. A 3D projection configured with legacy warns and dispatches to TRACE3. Set the method explicitly when selecting a purity policy.
 
+Legacy outlines each DBSCAN cluster as MATLAB `boundary(P, 1)` does: it uses the smallest alpha at which the cluster forms one region, and fills holes. The alpha therefore follows the scale and spacing of each cluster; there is no fixed alpha. It then removes spikes, notches and slivers narrower than `sliver_tolerance`, as MATLAB `rmslivers` does. The default of 0.05 is the MATLAB value, in projected-coordinate units; 0 keeps the outline unchanged. The joined outlines are cleaned once more at a fixed 0.01.
+
 ## Parameters
 
 The omitted purity is 0.55 for legacy and 0.60 for TRACE3. `use_sim` and `contra` control legacy prediction use and contradiction removal. `min_instances` and `min_area_frac` constrain TRACE3 support and measure. See every field in [TRACE options](options-reference.html#options-trace).

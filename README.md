@@ -169,7 +169,7 @@ from instancespace.data.options import InstanceSpaceOptions, PilotOptions
 options = InstanceSpaceOptions.default(pilot=PilotOptions.default(dims=3))
 ```
 
-Use `dataclasses.replace` to create an updated configuration. A nested JSON object uses the same groups and canonical field names. Omitted fields take their defaults. The [Options Reference](https://andremun.github.io/pyInstanceSpace/options-reference.html) describes all 74 fields and accepted aliases.
+Use `dataclasses.replace` to create an updated configuration. A nested JSON object uses the same groups and canonical field names. Omitted fields take their defaults. The [Options Reference](https://andremun.github.io/pyInstanceSpace/options-reference.html) describes all 75 fields and accepted aliases.
 
 The following table shows frequently used **Python defaults**:
 
@@ -193,6 +193,7 @@ The following table shows frequently used **Python defaults**:
 | `trace.method` | `"legacy"` | Footprint method. Select `"trace3"` explicitly for 2D/3D alpha shapes. |
 | `trace.purity` | `0.55` | Legacy footprint purity target. Omitted TRACE3 purity defaults to `0.60`. |
 | `trace.boundary_tolerance` | `0.0` | Closed-boundary membership tolerance in projection units. |
+| `trace.sliver_tolerance` | `0.05` | Legacy TRACE only. Width below which outline slivers are removed, in projection units. |
 | `outputs.csv`, `outputs.png` | `True` | Caller preferences. File creation still requires explicit save methods. |
 
 The website checks option coverage against the source schema. Python and MATLAB have different defaults, option names, and output behavior. Set performance and footprint settings explicitly when comparing them. See [MATLAB Compatibility](https://andremun.github.io/pyInstanceSpace/matlab-compatibility.html).

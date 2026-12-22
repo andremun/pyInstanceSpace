@@ -33,9 +33,9 @@
       "reason": "Historical combined-stage results have no recorded MATLAB commit or environment."
     },
     {
-      "pattern": "tests/test_data/trace_csvs/correct_results_simulation.csv",
+      "pattern": "tests/test_data/trace_csvs/correct_results_*.csv",
       "trust": "python-regression",
-      "reason": "This boundary-sensitive baseline was regenerated from corrected Python TRACE behavior."
+      "reason": "These boundary-sensitive baselines were regenerated from corrected Python legacy TRACE; good-footprint areas match MATLAB TRACE_legacy (InstanceSpace 5804b4a, R2026b) within 0.01% and contain the same instances."
     },
     {
       "pattern": "tests/test_data/load_file/**",
@@ -60,7 +60,7 @@
       "exclude": [
         "tests/test_data/load_file/**",
         "tests/test_data/serialisers/**",
-        "tests/test_data/trace_csvs/correct_results_simulation.csv"
+        "tests/test_data/trace_csvs/correct_results_*.csv"
       ],
       "trust": "legacy-unknown",
       "reason": "These stage fixtures are attributed to historical MATLAB runs without verifiable provenance."

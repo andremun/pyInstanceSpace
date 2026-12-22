@@ -347,6 +347,8 @@ def test_absolute_performance_epsilon_accepts_any_finite_real(
         ("trace", "contra", 1, "True or False"),
         ("trace", "min_instances", 0, "positive"),
         ("trace", "min_area_frac", np.inf, "finite real"),
+        ("trace", "sliver_tolerance", -0.1, "sliverTolerance"),
+        ("trace", "sliver_tolerance", np.inf, "sliverTolerance"),
     ],
 )
 def test_every_active_stage_option_rejects_invalid_values(
