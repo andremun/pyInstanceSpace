@@ -771,17 +771,17 @@ def legacy_boundary(points: NDArray[np.double]) -> Polygon2D:
     ):
         return _convex_hull(unique_points)
 
-    geometry = shape.geometry(radius * (1.0 + LEGACY_RADIUS_ROUNDOFF))
-    if geometry is None:
-        return Polygon()
+    # The radius belongs to a retained triangle, so the complex is never empty.
+    geometry = cast(
+        Polygon2D,
+        shape.geometry(radius * (1.0 + LEGACY_RADIUS_ROUNDOFF)),
+    )
     # Fill holes as MATLAB's HoleThreshold does. Polygonizing the noded outer
     # rings also closes gaps enclosed by parts that touch only at a vertex,
     # which Shapely does not represent as interior rings.
     parts = geometry.geoms if isinstance(geometry, MultiPolygon) else [geometry]
     faces = polygonize(unary_union([part.exterior for part in parts]))
-    filled = _polygonal_geometry(unary_union(list(faces)))
-    if filled is None:
-        return Polygon()
+    filled = cast(Polygon2D, unary_union(list(faces)))
     filled_parts = filled.geoms if isinstance(filled, MultiPolygon) else [filled]
     result = _polygonal_geometry(
         unary_union([Polygon(part.exterior) for part in filled_parts]),
@@ -867,15 +867,14 @@ def _is_sliver(triangle: NDArray[np.double], tolerance: float) -> bool:
     """Whether the middle point lies within tolerance of the line of the others.
 
     The middle point is the one between the other two along the coordinate in
-    which the first two points differ most.
+    which the first two points differ most. The caller has already handled first
+    and last points within ``tolerance``, so the line always has a length.
     """
     first, second = triangle[0], triangle[1]
     axis = int(abs(first[0] - second[0]) <= abs(first[1] - second[1]))
     low, middle, high = triangle[np.argsort(triangle[:, axis], kind="stable")]
     span, offset = high - low, middle - low
     length = float(np.hypot(*span))
-    if length == 0:
-        return True
     return abs(float(span[0] * offset[1] - span[1] * offset[0])) < tolerance * length
 
 

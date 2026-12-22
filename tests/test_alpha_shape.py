@@ -200,6 +200,27 @@ def test_one_region_radius_matches_matlab_critical_alpha() -> None:
     assert radius == pytest.approx(PINCHED_ONE_REGION_RADIUS, rel=1e-12)
 
 
+@pytest.mark.parametrize(
+    "circumradii",
+    [
+        pytest.param([1.0, 1.0], id="disconnected-regions"),
+        pytest.param([1.0, np.inf], id="degenerate-triangle"),
+    ],
+)
+def test_one_region_radius_is_none_without_a_covering_region(
+    circumradii: list[float],
+) -> None:
+    """No radius qualifies if finite triangles never join into one region.
+
+    A triangle with an infinite circumradius cannot be added at any radius, so
+    the points that only it covers stay outside.
+    """
+    simplices = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int_)
+    radii = np.array(circumradii, dtype=np.double)
+
+    assert _one_region_radius(simplices, radii, float(np.max(radii))) is None
+
+
 def test_legacy_boundary_fills_vertex_pinched_gaps_like_matlab() -> None:
     """Gaps enclosed through a shared vertex are filled, as by HoleThreshold."""
     geometry = legacy_boundary(PINCHED_POINTS)
