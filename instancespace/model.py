@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
 
 import joblib
+from loguru import logger
 
 from instancespace._serialisers import (
     SerializationError,
@@ -257,10 +258,7 @@ class Model:
 
     def save_to_csv(self, output_directory: Path | str) -> None:
         """Save csv outputs to a directory."""
-        print(
-            "=========================================================================",
-        )
-        print("-> Writing the data on CSV files for posterior analysis.")
+        logger.info("[OUTPUT] Writing the data on CSV files for posterior analysis.")
 
         if isinstance(output_directory, str):
             output_directory = Path(output_directory)
@@ -277,10 +275,7 @@ class Model:
 
     def save_for_web(self, output_directory: Path | str) -> None:
         """Save csv outputs used for the web frontend to a directory."""
-        print(
-            "=========================================================================",
-        )
-        print("-> Writing the data for the web interface.")
+        logger.info("[OUTPUT] Writing the data for the web interface.")
 
         if isinstance(output_directory, str):
             output_directory = Path(output_directory)
@@ -293,10 +288,7 @@ class Model:
 
     def save_graphs(self, output_directory: Path | str) -> None:
         """Save instance-space plots as PNG files in the output directory."""
-        print(
-            "=========================================================================",
-        )
-        print("-> Producing the plots.")
+        logger.info("[OUTPUT] Producing the plots.")
 
         if isinstance(output_directory, str):
             output_directory = Path(output_directory)
@@ -316,10 +308,7 @@ class Model:
         Use :meth:`save` for complete model persistence, including PILOT's
         numeric projection and optimized viewpoint.
         """
-        print(
-            "=========================================================================",
-        )
-        print("-> Writing the data for the web interface.")
+        logger.info("[OUTPUT] Writing the data for the web interface.")
 
         if isinstance(output_directory, str):
             output_directory = Path(output_directory)
@@ -331,10 +320,6 @@ class Model:
 
     def save_zip(self, zip_filename: str, output_directory: Path | str) -> None:
         """Save serializer outputs in a structured ZIP archive."""
-        print(
-            "=========================================================================",
-        )
-
         if isinstance(output_directory, str):
             output_directory = Path(output_directory)
 
@@ -376,4 +361,4 @@ class Model:
             raise SerializationError(
                 f"Could not write ZIP file '{archive_path}'.",
             ) from exc
-        print(f"-> Successfully saved files into {zip_filename}.")
+        logger.info(f"[OUTPUT] Saved the output files into {zip_filename}.")

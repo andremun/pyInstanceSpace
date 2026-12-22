@@ -112,11 +112,7 @@ def compute_binary_performance(
     truth for a test set using the *trained* `PerformanceOptions`) - one
     implementation, not a second one written to match it by hand.
     """
-    logger.info(
-        f"[{log_prefix}] -------------------------------------------------"
-        "------------------------",
-    )
-    logger.info(f"[{log_prefix}] -> Calculating the binary measure of performance")
+    logger.info(f"[{log_prefix}] Calculating the binary measure of performance")
 
     y = y_raw.copy()
     nalgos = y.shape[1]
@@ -147,7 +143,6 @@ def compute_binary_performance(
                 msg + "within " + str(round(100 * perf_opts.epsilon)) + "% of the best."
             )
     else:
-        logger.info(f"[{log_prefix}] -> Minimizing performance.")
         y_aux = y.copy()
         y_aux[np.isnan(y_aux)] = np.inf
 
@@ -186,11 +181,11 @@ def compute_binary_performance(
             choice = int(np.floor(rng.random_sample() * aux.size))
             p[i] = aux[choice]
 
+    ties = 100 * np.mean(multiple_best_algos)
     logger.info(
-        f"[{log_prefix}] -> For {round(100 * np.mean(multiple_best_algos))}% of the "
-        "instances there is more than one best algorithm.",
+        f"[{log_prefix}] For {ties:.0f}% of the instances there is more than one "
+        "best algorithm. Random selection is used to break ties.",
     )
-    logger.info(f"[{log_prefix}] Random selection is used to break ties.")
 
     num_good_algos = np.sum(y_bin, axis=1)
     if general_opts.verbose:
@@ -489,7 +484,7 @@ class PrelimStage(
             frac_clipped = np.mean(clipped)
             if frac_clipped > _OOD_CLIPPED_FRACTION_THRESHOLD:
                 logger.warning(
-                    f"explore(): {frac_clipped:.1%} of test instances have at least "
+                    f"[EXPLORE] {frac_clipped:.1%} of test instances have at least "
                     "one feature outside the training bounds and were clipped to "
                     "them. This suggests the test set may not be well represented "
                     "by the trained instance space; consider retraining with a "
@@ -528,6 +523,7 @@ class PrelimStage(
     @staticmethod
     def _run(inputs: PrelimInput) -> PrelimOutput:
         """Fit preprocessing on the portfolio with observed good instances."""
+        logger.info("[PRELIM] Calling PRELIM for data pre-processing.")
         if len(inputs.algo_labels) != inputs.y.shape[1]:
             raise ValueError("Algorithm labels must match PRELIM performance columns.")
         performance = compute_binary_performance(
@@ -764,7 +760,7 @@ class PrelimStage(
             - `hi_bound`: the upper bound for the feature values.
             - `lo_bound`: the lower bound for the feature values.
         """
-        self._log("-> Removing extreme outliers from the feature values.")
+        self._log("Removing extreme outliers from the feature values.")
         med_val = np.nanmedian(self.x, axis=0)
 
         iq_range = stats.iqr(
@@ -808,7 +804,7 @@ class PrelimStage(
             - `sigma_y`: the standard deviation of the performance matrix.
             - `mu_y`: the mean of the performance matrix.
         """
-        self._log("-> Auto-normalizing the data using Box-Cox and Z transformations.")
+        self._log("Auto-normalizing the data using Box-Cox and Z transformations.")
 
         def boxcox_fmin(
             data: NDArray[np.double],
@@ -1062,7 +1058,6 @@ class PrelimStage(
     ]:
         data_dense = None
         # If we are only meant to take some observations
-        self._log("-------------------------------------------------------------------")
         ninst = x.shape[0]
         fractional = selvars_opts.small_scale_flag and isinstance(
             selvars_opts.small_scale,
@@ -1070,8 +1065,7 @@ class PrelimStage(
         )
 
         path = Path(selvars_opts.file_idx)
-        self._log_detail(f"path: {path}")
-        self._log_detail(f"path.is_file(file_idx): {path.is_file()}")
+        self._log_detail(f"Subset index file: {path}")
         if selvars_opts.file_idx_flag and not path.is_file():
             msg = f"Subset index file does not exist: {path}"
             raise FileNotFoundError(msg)
@@ -1084,10 +1078,10 @@ class PrelimStage(
         )
 
         if fractional:
-            self._log(
-                f"-> Creating a small scale experiment for validation. \
-                Percentage of subset: \
-                {round(100 * selvars_opts.small_scale, 2)}%",
+            logger.info(
+                "[BUILD] Creating a small scale experiment for validation. "
+                "Percentage of subset: "
+                f"{round(100 * selvars_opts.small_scale, 2):g}%",
             )
             _, subset_idx = train_test_split(
                 np.arange(ninst),
@@ -1098,11 +1092,11 @@ class PrelimStage(
             subset_index[subset_idx] = True
 
         elif fileindexed:
-            self._log("-> Using a subset of instances.")
+            logger.info("[BUILD] Using a subset of the instances.")
             subset_index = np.zeros(ninst, dtype=bool)
             loaded = np.genfromtxt(path, delimiter=",", dtype=float)
             indices = np.atleast_1d(loaded).ravel()
-            self._log_detail(f"indices (1-based): {indices}")
+            self._log_detail(f"Subset indices (1-based): {indices}")
 
             if indices.size == 0 or not np.all(np.isfinite(indices)):
                 msg = f"Subset index file must contain finite 1-based indices: {path}"
@@ -1124,8 +1118,9 @@ class PrelimStage(
             subset_index[indices_1_based - 1] = True
 
         elif bydensity:
-            self._log(
-                "-> Creating a small scale experiment for validation based on density.",
+            logger.info(
+                "[BUILD] Creating a small scale experiment for validation "
+                "based on density.",
             )
             subset_index, _, _, _ = do_filter(
                 x,
@@ -1135,12 +1130,12 @@ class PrelimStage(
                 selvars_opts.min_distance,
             )
             subset_index = ~subset_index
-            self._log(
-                f"-> Percentage of instances retained: \
-                {round(100 * np.mean(subset_index), 2)}%",
+            logger.info(
+                "[BUILD] Percentage of instances retained: "
+                f"{round(100 * np.mean(subset_index), 2):g}%",
             )
         else:
-            self._log("-> Using the complete set of the instances.")
+            logger.info("[BUILD] Using the complete set of the instances.")
             subset_index = np.ones(ninst, dtype=bool)
 
         if fileindexed or fractional or bydensity:

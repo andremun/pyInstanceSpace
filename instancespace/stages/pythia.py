@@ -595,16 +595,8 @@ class PythiaStage(
         PythiaOutput
             The output of the Pythia stage.
         """
-        logger.info(
-            "[PYTHIA] ================================================================"
-            "=========",
-        )
-        logger.info("[PYTHIA] -> Summoning PYTHIA to train the prediction models.")
-        logger.info(
-            "[PYTHIA] ================================================================"
-            "=========",
-        )
-        logger.info("[PYTHIA]   -> Initializing PYTHIA.")
+        logger.info("[PYTHIA] Summoning PYTHIA to train the prediction models.")
+        logger.info("[PYTHIA] Initializing PYTHIA.")
 
         # Initialize variables
         ninst, nalgos = y_bin.shape
@@ -628,9 +620,9 @@ class PythiaStage(
 
         if opts.skip:
             logger.info(
-                "[PYTHIA]  -> opts.skip is True; bypassing classifier "
-                "training entirely. TRACE will need to build footprints "
-                "from raw labels only (trace.use_sim=False).",
+                "[PYTHIA] opts.skip is True; bypassing classifier training. TRACE "
+                "will need to build footprints from raw labels only "
+                "(trace.use_sim=False).",
             )
             return PythiaStage._empty_output(
                 ninst,
@@ -711,19 +703,13 @@ class PythiaStage(
 
         w = np.ones((z.shape[0], nalgos), dtype=np.double)
         PythiaStage._validate_tuning(opts, precalcparams)
-        logger.info(
-            f"[PYTHIA]  -> PYTHIA is training a '{opts.classifier}' classifier.",
-        )
 
         if opts.classifier == "svm":
             PythiaStage._log_kernel_choice(ninst, opts.is_poly_krnl)
 
-        # Section 2: Configure hyperparameter optimization
-        PythiaStage._log_tuning_strategy(opts, precalcparams)
-
         # Cost-sensitive classification
         if opts.use_weights:
-            logger.info("[PYTHIA]  -> PYTHIA is using cost-sensitive classification.")
+            logger.info("[PYTHIA] Using cost-sensitive classification.")
             w = np.abs(y - y_best[:, np.newaxis])
             finite_nonzero = w[(w != 0) & np.isfinite(w)]
             if finite_nonzero.size == 0:
@@ -740,27 +726,12 @@ class PythiaStage(
                 w[w == 0] = np.min(finite_nonzero)
                 w[~np.isfinite(w)] = np.max(finite_nonzero)
         else:
-            logger.info(
-                "[PYTHIA]  -> PYTHIA is not using cost-sensitive classification.",
-            )
+            logger.info("[PYTHIA] Not using cost-sensitive classification.")
             w = np.ones((ninst, nalgos), dtype=int)
-        logger.info(
-            "[PYTHIA] -------------------------------------------------------"
-            "------------------",
-        )
 
+        PythiaStage._log_configuration(opts, precalcparams)
         logger.info(
-            "[PYTHIA]   -> Using a "
-            + str(opts.cv_folds)
-            + "-fold stratified cross-validation experiment to evaluate the SVMs.",
-        )
-        logger.info(
-            "[PYTHIA] -------------------------------------------------------"
-            "------------------",
-        )
-        logger.info(
-            "[PYTHIA]   -> Training has started. PYTHIA may take a while to"
-            " complete...",
+            "[PYTHIA] Training has started. PYTHIA may take a while to complete...",
         )
 
         # Section 3: Train SVM model for each algorithm & Evaluate performance.
@@ -852,28 +823,24 @@ class PythiaStage(
 
             if i == nalgos - 1:
                 logger.info(
-                    "[PYTHIA]     -> PYTHIA has trained a model for"
-                    f" '{algo_labels[i]}', there are no models left to train.",
+                    f"[PYTHIA] PYTHIA trained '{algo_labels[i]}'; no models left.",
                 )
             else:
+                remaining = nalgos - i - 1
+                noun = "model" if remaining == 1 else "models"
                 logger.info(
-                    f"[PYTHIA]     -> PYTHIA has trained a model for '{algo_labels[i]}'"
-                    f",there are {nalgos - i - 1} models left to train.",
+                    f"[PYTHIA] PYTHIA trained '{algo_labels[i]}'; {remaining} {noun} "
+                    "left.",
                 )
             logger.info(
-                f"[PYTHIA]       -> Elapsed time:"
-                f" {perf_counter() - algo_start_time:.2f}s",
+                f"[PYTHIA] Elapsed time: {perf_counter() - algo_start_time:.2f}s",
             )
 
-        logger.info(
-            f"[PYTHIA] Total elapsed time:  {perf_counter() - overall_start_time:.2f}s",
-        )
-        logger.info(
-            "[PYTHIA] -------------------------------------------------------"
-            "------------------",
-        )
-        logger.info("[PYTHIA]  -> PYTHIA has completed training the models.")
+        logger.info("[PYTHIA] PYTHIA training complete.")
         PythiaStage._display_overall_perf(precision_record, accuracy_record)
+        logger.info(
+            f"[PYTHIA] Completed in {perf_counter() - overall_start_time:.1f} s.",
+        )
 
         # Select the algorithm with the highest precision
         selection0, selection1 = PythiaStage._determine_selections(
@@ -881,11 +848,6 @@ class PythiaStage(
             precision_record,
             y_hat,
             y_bin,
-        )
-
-        logger.info(
-            "[PYTHIA] -------------------------------------------------------"
-            "------------------",
         )
 
         # Report held-out behavior; public selections still use fitted predictions.
@@ -1562,27 +1524,15 @@ class PythiaStage(
         """
         if ninst > LARGE_NUM_INSTANCE and not is_poly_krnl:
             logger.info(
-                "[PYTHIA]   -> For datasets larger than 1K Instances, "
-                "PYTHIA works better with a Polynomial kernel.",
-            )
-            logger.info(
-                "[PYTHIA]   -> Consider changing the kernel if the results are"
-                " unsatisfactory.",
-            )
-            logger.info(
-                "[PYTHIA] ---------------------------------------------------"
-                "----------------",
+                "[PYTHIA] For datasets larger than 1K instances, PYTHIA works better "
+                "with a polynomial kernel. Consider changing the kernel if the "
+                "results are unsatisfactory.",
             )
 
         if is_poly_krnl:
-            logger.info("[PYTHIA]  => PYTHIA is using polynomial kernel")
+            logger.info("[PYTHIA] PYTHIA is using a polynomial kernel.")
         else:
-            logger.info("[PYTHIA]  => PYTHIA is using gaussian kernel")
-
-        logger.info(
-            "[PYTHIA] -------------------------------------------------------"
-            "------------------",
-        )
+            logger.info("[PYTHIA] PYTHIA is using a gaussian kernel.")
 
     @staticmethod
     def _display_overall_perf(precision: list[float], accuracy: list[float]) -> None:
@@ -1601,17 +1551,9 @@ class PythiaStage(
         """
         precision_mean = float(_nanmean(np.asarray(precision, dtype=np.double)))
         accuracy_mean = float(_nanmean(np.asarray(accuracy, dtype=np.double)))
-        logger.info(
-            "[PYTHIA]  -> The average cross validated precision is: "
-            + str(np.round(100 * precision_mean, 1))
-            + "%",
-        )
+        logger.info(f"[PYTHIA] Average CV precision: {100 * precision_mean:.1f}%")
 
-        logger.info(
-            "[PYTHIA]  -> The average cross validated accuracy is: "
-            + str(np.round(100 * accuracy_mean, 1))
-            + "%",
-        )
+        logger.info(f"[PYTHIA] Average CV accuracy : {100 * accuracy_mean:.1f}%")
 
     @staticmethod
     def _compute_znorm(
@@ -1674,11 +1616,11 @@ class PythiaStage(
         expected_shape = (nalgos, n_params)
         if params_array.shape != expected_shape:
             logger.warning(
-                "[PYTHIA] -> PythiaOptions.params has shape "
+                "[PYTHIA] PythiaOptions.params has shape "
                 f"{params_array.shape}. Classifier '{classifier_name}' requires "
                 f"shape {expected_shape}; ignoring the pre-calculated values "
                 "and falling back to the configured tuning strategy, matching "
-                "MATLAB v0.9.1 core/PYTHIA.m.",
+                "MATLAB.",
             )
             return None
         if not np.issubdtype(params_array.dtype, np.number) or not np.isrealobj(
@@ -1708,7 +1650,7 @@ class PythiaStage(
                         f"got {value}.",
                     )
         logger.info(
-            f"[PYTHIA] -> Using pre-calculated hyper-parameters for the "
+            "[PYTHIA] Using pre-calculated hyper-parameters for the "
             f"'{classifier_name}' classifier.",
         )
         return params_array
@@ -1757,7 +1699,7 @@ class PythiaStage(
                 )
             if cv_folds > smallest_class:
                 logger.warning(
-                    f"PythiaOptions.cv_folds={cv_folds} exceeds class count "
+                    f"[PYTHIA] PythiaOptions.cv_folds={cv_folds} exceeds class count "
                     f"{smallest_class} for algorithm '{algo_label}'; continuing "
                     "to match MATLAB, with some test folds missing that class.",
                 )
@@ -1800,25 +1742,20 @@ class PythiaStage(
             raise ValueError(msg)
 
     @staticmethod
-    def _log_tuning_strategy(
+    def _log_configuration(
         opts: PythiaOptions,
         precalcparams: NDArray[np.double] | None,
     ) -> None:
-        """Log which hyperparameter search strategy this run will use."""
-        if precalcparams is not None:
-            return  # _check_precalcparams already logged this above.
-        if opts.tuning == "sobol":
-            logger.info(
-                f"[PYTHIA]  -> PYTHIA is using a Sobol quasi-random search "
-                f"({opts.n_tuning_iter} candidates) for hyper-parameter"
-                " optimization.",
-            )
-        else:
-            logger.info(
-                f"[PYTHIA]  -> PYTHIA is using Bayesian optimization "
-                f"({opts.n_tuning_iter} evaluations) for hyper-parameter"
-                " optimization.",
-            )
+        """Log the classifier, the tuning strategy and the cross-validation."""
+        tuning = (
+            "pre-calculated"
+            if precalcparams is not None
+            else f"{opts.tuning} ({opts.n_tuning_iter} evals)"
+        )
+        logger.info(
+            f"[PYTHIA] Classifier: {opts.classifier} | Tuning: {tuning} | "
+            f"CV: {opts.cv_folds}-fold.",
+        )
 
     @staticmethod
     def _weighted_selection(
@@ -1960,8 +1897,6 @@ class PythiaStage(
             entirely - matching MATLAB's `buildSummary`. Ignored when
             `param1_label` is `None`.
         """
-        logger.info("[PYTHIA]   -> PYTHIA is preparing the summary table.")
-
         # Obtain the corresponding selection matrix for the two selections.
         # selection0/1 are 0-based algorithm indices (-1 in selection0 means
         # "no algorithm selected", which np.arange(nalgos) never matches, so
@@ -2079,6 +2014,7 @@ class PythiaStage(
 
         df = pd.DataFrame(data)
         logger.info(
-            f"[PYTHIA]   -> PYTHIA has completed! Performance of the models:\n{df}",
+            f"[PYTHIA] PYTHIA has completed! Performance of the models:\n\n"
+            f"{df.to_string()}",
         )
         return df

@@ -5,6 +5,12 @@
 - Require Pillow 13.0.0 or later and update the lockfile from 12.3.0 to
   13.0.0 to address image decoding, memory safety and Ghostscript advisories.
   This minimum also applies to fresh package installations.
+- Log messages follow the MATLAB toolkit's format: one `[STAGE] message` line,
+  without separator rules, arrows or indentation, and with MATLAB's wording for
+  shared events. Input selection and loading use `[BUILD]` instead of
+  `[PREPROCESSING]`. Exports, the instance filter and the stage runner now log
+  through Loguru instead of printing to standard output. Applications that
+  match log text or read these messages from standard output must be updated.
 - Compatibility: Additive. ISA algorithms, numerical dependency series,
   public interfaces and persisted schemas remain unchanged.
 

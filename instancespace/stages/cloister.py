@@ -173,6 +173,7 @@ class CloisterStage(Stage[CloisterInput, CloisterOutput]):
         CloisterOutput
             Output of the Cloister stage.
         """
+        logger.info("[CLOISTER] Finding empirical bounds using CLOISTER.")
         return CloisterStage.cloister(
             inputs.x,
             inputs.a,
@@ -205,8 +206,8 @@ class CloisterStage(Stage[CloisterInput, CloisterOutput]):
         The output of the Cloister stage.
         """
         logger.info(
-            "[CLOISTER]   -> CLOISTER is using correlation to estimate a boundary"
-            " for the space.",
+            "[CLOISTER] CLOISTER is using correlation to estimate a boundary for the "
+            "space.",
         )
 
         if x_mean is not None:
@@ -223,7 +224,7 @@ class CloisterStage(Stage[CloisterInput, CloisterOutput]):
             # enumeration entirely and use a plain convex hull of the
             # projected instances as the boundary instead.
             logger.warning(
-                f"[CLOISTER]   -> CLOISTER skipped: {nfeats} features exceeds "
+                f"[CLOISTER] CLOISTER skipped: {nfeats} features exceeds "
                 f"limit of {options.max_features}. Using convex hull as boundary.",
             )
             z_all = CloisterStage._compute_convex_hull(np.dot(x, a.T), hull_dims)
@@ -231,8 +232,7 @@ class CloisterStage(Stage[CloisterInput, CloisterOutput]):
                 raise ValueError(
                     "CLOISTER cannot form a 3D boundary from degenerate points",
                 )
-            logger.info("[CLOISTER] " + "-" * 65)
-            logger.info("[CLOISTER]   -> CLOISTER has completed.")
+            logger.info("[CLOISTER] CLOISTER has completed.")
             return CloisterOutput(z_all, z_all)
 
         rho = CloisterStage._compute_correlation(x, options)
@@ -251,7 +251,7 @@ class CloisterStage(Stage[CloisterInput, CloisterOutput]):
             # boundary, so this is logged as an error, not folded into the
             # "threshold too strict" message below.
             logger.error(
-                "[CLOISTER]   -> Could not construct a boundary polygon from "
+                "[CLOISTER] Could not construct a boundary polygon from "
                 "the feature bounds - check for degenerate or NaN-heavy "
                 "input data.",
             )
@@ -263,15 +263,13 @@ class CloisterStage(Stage[CloisterInput, CloisterOutput]):
             )
             if z_ecorr.size == 0:
                 logger.info(
-                    "[CLOISTER]   -> The acceptable correlation threshold was too"
-                    " strict.",
+                    "[CLOISTER] The acceptable correlation threshold was too strict "
+                    "for these weakly correlated features. Please consider "
+                    "increasing it. Using the full boundary.",
                 )
-                logger.info("[CLOISTER]   -> The features are weakly correlated.")
-                logger.info("[CLOISTER]   -> Please consider increasing it.")
                 z_ecorr = z_edge
 
-        logger.info("[CLOISTER] " + "-" * 65)
-        logger.info("[CLOISTER]   -> CLOISTER has completed.")
+        logger.info("[CLOISTER] CLOISTER has completed.")
 
         return CloisterOutput(z_edge, z_ecorr)
 

@@ -134,7 +134,7 @@ def filter_instance(
                 else:
                     is_visa[j] = True
             else:
-                print("Invalid flag!")
+                logger.warning("[FILTER] Invalid flag.")
 
     return subset_index, is_dissimilar, is_visa
 
@@ -240,6 +240,6 @@ def do_filter(
     )
     uniformity = compute_uniformity(x, subset_index)
 
-    print(f"Uniformity of the instance subset: {uniformity:.4f}")
+    logger.info(f"[FILTER] Uniformity of the instance subset: {uniformity:.4g}")
 
     return subset_index, is_dissimilar, is_visa, uniformity
