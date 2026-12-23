@@ -10,6 +10,10 @@ Training requires at least three viable input features. Check manual column sele
 
 Algorithms never good in training are pruned. If none remain, review the performance direction, absolute/relative mode, epsilon and data units. Do not change the threshold solely to avoid the error without confirming its scientific meaning.
 
+## Negative Performance Values
+
+Training and exploration reject negative algorithm outcomes. Check for placeholder codes such as `-1` for a failed run, and replace them with an empty cell or a justified penalty value. If the measure is genuinely negative, transform it to a nonnegative scale. A shift changes the ratios used by the relative threshold, so consider an absolute threshold in that case.
+
 ## Missing or Reordered Test Features
 
 Exploration uses the fitted retained feature order. Supply those columns with the same meanings and units; ordering is reconciled. Excluded training columns are not required. Missing required features are an error.
