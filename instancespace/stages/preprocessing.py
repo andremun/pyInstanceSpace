@@ -128,8 +128,7 @@ def _selected_indices(
         raise ValueError(msg)
     if unknown:
         logger.warning(
-            f"[PREPROCESSING] Unknown {kind} selections were ignored: "
-            f"{', '.join(unknown)}.",
+            f"[BUILD] Unknown {kind} selections were ignored: {', '.join(unknown)}.",
         )
     return selected
 
@@ -336,7 +335,6 @@ class PreprocessingStage(Stage[PreprocessingInput, PreprocessingOutput]):
             - List of selected feature labels.
             - List of selected algorithm labels.
         """
-        logger.info("[PREPROCESSING] " + "-" * 65)
         if x.ndim != MATRIX_DIMENSIONS or x.shape[1] != len(feat_labels):
             msg = "Feature labels must match the feature matrix columns."
             raise ValueError(msg)
@@ -366,15 +364,12 @@ class PreprocessingStage(Stage[PreprocessingInput, PreprocessingOutput]):
 
         if selvars.feats:
             logger.info(
-                "[PREPROCESSING] -> Using the following features: "
-                f"{' '.join(new_feat_labels)}",
+                f"[BUILD] Using the following features: {' '.join(new_feat_labels)}",
             )
 
-        logger.info("[PREPROCESSING] " + "-" * 65)
         if selvars.algos:
             logger.info(
-                "[PREPROCESSING] -> Using the following algorithms: "
-                f"{' '.join(new_algo_labels)}",
+                f"[BUILD] Using the following algorithms: {' '.join(new_algo_labels)}",
             )
         return new_x, new_y, new_feat_labels, new_algo_labels
 
@@ -446,8 +441,8 @@ class PreprocessingStage(Stage[PreprocessingInput, PreprocessingOutput]):
         idx = np.all(np.isnan(x), axis=1) | np.all(np.isnan(y), axis=1)
         if np.any(idx):
             logger.info(
-                "[PREPROCESSING] -> There are instances with too many missing values. "
-                "They are being removed to increase speed.",
+                "[BUILD] There are instances with too many missing values. They are "
+                "being removed to increase speed.",
             )
             # Remove instances (rows) where all values are NaN
             new_x = x[~idx]
@@ -467,8 +462,8 @@ class PreprocessingStage(Stage[PreprocessingInput, PreprocessingOutput]):
 
         if np.any(idx):
             logger.info(
-                "[PREPROCESSING] -> There are features with too many missing values. "
-                "They are being removed to increase speed.",
+                "[BUILD] There are features with too many missing values. They are "
+                "being removed to increase speed.",
             )
             new_x = new_x[:, ~idx]
             new_feat_labels = [label for label, keep in zip(feat_labels, ~idx) if keep]
@@ -481,7 +476,7 @@ class PreprocessingStage(Stage[PreprocessingInput, PreprocessingOutput]):
         max_duplic_ratio = 0.5
         if nuinst / ninst < max_duplic_ratio:
             logger.info(
-                "[PREPROCESSING] -> There are too many repeated instances. "
-                "It is unlikely that this run will produce good results.",
+                "[BUILD] There are too many repeated instances. It is unlikely that "
+                "this run will produce good results.",
             )
         return new_x, new_y, new_inst_labels, new_feat_labels, new_s

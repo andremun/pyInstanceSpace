@@ -208,6 +208,7 @@ class PilotStage(
             (`X0`, `alpha`, `eoptim`, `perf`), the fit quality (`error`, `r2`), the
             summary table (`pilot_summary`), and the optional `viewpoint`.
         """
+        logger.info("[PILOT] Calling PILOT to find the optimal projection.")
         output = PilotStage.pilot(
             inputs.x,
             inputs.y,
@@ -220,6 +221,9 @@ class PilotStage(
         if inputs.pilot_options.dims != PILOT_3D_DIMS:
             return output
 
+        logger.info(
+            "[PILOT] Finding the optimal 2D viewpoint(s) of the 3D projection.",
+        )
         viewpoint = pilot_viewpoint(
             output.z,
             inputs.y,
@@ -410,14 +414,14 @@ class PilotStage(
         else:
             if options.analytic:
                 logger.warning(
-                    "Feature matrix rank-deficient; falling back to numerical "
+                    "[PILOT] Feature matrix rank-deficient; falling back to numerical "
                     "solution.",
                 )
             expected_rows = dims * (m + n)
             PilotStage._validate_numerical_option_shapes(options, expected_rows)
             if options.precalc_alpha is not None:
                 PilotStage._pilot_print(
-                    " -> PILOT is using a pre-calculated solution.",
+                    "PILOT is using a pre-calculated solution.",
                     _do_output,
                 )
                 alpha = options.precalc_alpha
@@ -425,15 +429,14 @@ class PilotStage(
             else:
                 if options.x0 is not None:
                     PilotStage._pilot_print(
-                        "  -> PILOT is using a user defined starting points"
-                        " for BFGS.",
+                        "PILOT is using a user defined starting points for BFGS.",
                         _do_output,
                     )
                     x0 = options.x0
                     n_tries = x0.shape[1]
                 else:
                     PilotStage._pilot_print(
-                        "  -> PILOT is using random starting points for BFGS.",
+                        "PILOT is using a random starting points for BFGS.",
                         _do_output,
                     )
                     x0 = PilotStage._default_numerical_starts(
@@ -513,14 +516,10 @@ class PilotStage(
         )
 
         PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
+            "PILOT has completed. The projection matrix A is:\n\n"
+            f"{summary.to_string(index=False, header=['', *feat_labels])}",
             _do_output,
         )
-        PilotStage._pilot_print(
-            "  -> PILOT has completed. The projection matrix A is:",
-            _do_output,
-        )
-        PilotStage._pilot_print(out_a, _do_output)
 
         return pout
 
@@ -542,13 +541,13 @@ class PilotStage(
         bad_instances = PilotStage._bad_instances(y_bin)
         if not bad_instances.any():
             PilotStage._pilot_print(
-                "  -> PILOT could not adjust the IS rotation: there are no "
+                "PILOT could not adjust the IS rotation: there are no "
                 "poorly-solved instances.",
                 _do_output,
             )
             return out_z, out_a
         PilotStage._pilot_print(
-            "  -> PILOT is adjusting the IS rotation so poorly-solved "
+            "PILOT is adjusting the IS rotation so poorly-solved "
             "instances face a consistent direction.",
             _do_output,
         )
@@ -667,15 +666,11 @@ class PilotStage(
             and its low-dimensional approximation.
         """
         PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
+            "PILOT is solving analytically the projection problem.",
             _do_output,
         )
         PilotStage._pilot_print(
-            "  -> PILOT is solving analytically the projection problem.",
-            _do_output,
-        )
-        PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
+            "This won't take long.",
             _do_output,
         )
         x_bar = x_bar.T
@@ -795,15 +790,7 @@ class PilotStage(
             its low-dimensional approximation.
         """
         PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
-            _do_output,
-        )
-        PilotStage._pilot_print(
-            "  -> PILOT is using partial least squares (opts.pilot.method='pls').",
-            _do_output,
-        )
-        PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
+            "PILOT is using partial least squares (opts.pilot.method='pls').",
             _do_output,
         )
 
@@ -996,19 +983,11 @@ class PilotStage(
             Optimized performance matrix.
         """
         PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
+            "PILOT is solving numerically the projection problem.",
             _do_output,
         )
         PilotStage._pilot_print(
-            "  -> PILOT is solving numerically the projection problem.",
-            _do_output,
-        )
-        PilotStage._pilot_print(
-            "  -> This may take a while. Trials will not be run sequentially.",
-            _do_output,
-        )
-        PilotStage._pilot_print(
-            "-------------------------------------------------------------------------",
+            "This may take a while. Trials will not be run sequentially.",
             _do_output,
         )
 
@@ -1049,7 +1028,7 @@ class PilotStage(
                     eoptim[i] = fopts
                     perf[i] = perf_i
                     PilotStage._pilot_print_detail(
-                        f"Pilot has completed trial {i + 1}",
+                        f"PILOT has completed trial {i + 1}",
                         _do_output,
                         general_options,
                     )
@@ -1069,7 +1048,7 @@ class PilotStage(
                 eoptim[i] = fopts
                 perf[i] = perf_i
                 PilotStage._pilot_print_detail(
-                    f"Pilot has completed trial {i + 1}",
+                    f"PILOT has completed trial {i + 1}",
                     _do_output,
                     general_options,
                 )

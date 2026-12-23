@@ -38,6 +38,23 @@ model = observed.model
 
 Consume the iterator completely to finalize the model. An interrupted run does not expose a completed model. Progress reporters provide another way to integrate stage notifications with an application. See the [InstanceSpace API](api/instancespace/instance_space.html#InstanceSpace).
 
+## Read the Log
+
+Each log message starts with the stage in brackets, as in the MATLAB toolkit: `[PRELIM]`, `[SIFTED]`, `[PILOT]`, `[CLOISTER]`, `[PYTHIA]` and `[TRACE]`. `[BUILD]` and `[EXPLORE]` mark the overall run, `[FILTER]` the instance filter and `[OUTPUT]` the file exports. Messages use MATLAB's wording where both toolkits report the same event.
+
+The package logs through [Loguru](https://loguru.readthedocs.io/), whose default output adds a timestamp, a level and a source location. To print only the messages, as MATLAB does, configure Loguru in your application:
+
+```python
+import sys
+
+from loguru import logger
+
+logger.remove()
+logger.add(sys.stdout, format="{message}", level="INFO")
+```
+
+Use `level="DEBUG"` with `general.verbose=True` for the detailed progress messages. The package does not change the Loguru configuration of your application.
+
 ## Explore New Data
 
 ```python

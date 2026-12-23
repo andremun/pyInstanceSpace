@@ -560,6 +560,7 @@ class InstanceSpace:
             The output of all stages.
 
         """
+        start = time.monotonic()
         self._invalidate_model_state()
         try:
             inputs = _InstanceSpaceInputs.from_metadata_and_options(
@@ -578,6 +579,7 @@ class InstanceSpace:
             )
 
             self._progress_reporter.report_job_completed(instance_space=self)
+            logger.info(f"[BUILD] Completed in {time.monotonic() - start:.1f} s.")
 
             return self.model
 
@@ -769,6 +771,7 @@ class InstanceSpace:
             If the test_metadata features are not the same as the training features.
             Also if the trained and explored projection dimensions are different.
         """
+        start = time.monotonic()
         # Run every inference stage, then assemble the result from each stage's output
         stages = {
             annotated.stage: annotated.output
@@ -817,6 +820,7 @@ class InstanceSpace:
         )
 
         self._explore_results.append(result)
+        logger.info(f"[EXPLORE] Completed in {time.monotonic() - start:.1f} s.")
         return result
 
     def explore_stage_iter(
@@ -956,7 +960,7 @@ class InstanceSpace:
         extra_features = test_features - training_features
         if extra_features:
             logger.warning(
-                f"Test metadata has extra features that will be ignored: "
+                f"[EXPLORE] Test metadata has extra features that will be ignored: "
                 f"{sorted(extra_features)}",
             )
 
@@ -1278,33 +1282,24 @@ def instance_space_from_files(
         specified files, or None if the initialization fails.
 
     """
-    logger.info(
-        "-------------------------------------------------------------------------",
-    )
-    logger.info("-> Loading the data.")
+    logger.info(f"[BUILD] Loading {metadata_filepath.name}.")
 
     metadata = from_csv_file(metadata_filepath)
 
     if metadata is None:
-        logger.error("Failed to initialize metadata")
+        logger.error("[BUILD] Failed to initialize metadata.")
         return None
 
-    logger.info("-> Successfully loaded the data.")
-    logger.info(
-        "-------------------------------------------------------------------------",
-    )
-    logger.info("-> Loading the options.")
+    logger.info(f"[BUILD] Loading {options_filepath.name}.")
 
     options = from_json_file(options_filepath)
 
     if options is None:
-        logger.error("Failed to initialize options")
+        logger.error("[BUILD] Failed to initialize options.")
         return None
 
-    logger.info("-> Successfully loaded the options.")
-
     if options.general.verbose:
-        logger.debug("-> Listing options to be used:")
+        logger.debug("[BUILD] Listing options in use:")
         for line in format_options(options):
             logger.debug(line)
 

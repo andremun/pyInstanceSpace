@@ -665,7 +665,7 @@ def test_pilot_analytic_rank_deficiency_falls_back_to_numerical() -> None:
         )
 
     warning.assert_called_once_with(
-        "Feature matrix rank-deficient; falling back to numerical solution.",
+        "[PILOT] Feature matrix rank-deficient; falling back to numerical " "solution.",
     )
     np.testing.assert_array_equal(result.a, expected_a)
     np.testing.assert_array_equal(result.z, x @ expected_a.T)

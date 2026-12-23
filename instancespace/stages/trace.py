@@ -264,6 +264,16 @@ class TraceStage(
         """Log a top-level, always-shown stage message."""
         logger.info(f"[TRACE] {msg}")
 
+    def _log_space(self, space: Footprint) -> None:
+        """Log the size and density of the whole instance space."""
+        label = "area"
+        if self._uses_trace3(self.z, self.opts):
+            # TRACE3 names the measure for the dimension; both match MATLAB.
+            label = "Volume" if self.z.shape[1] == TRACE_3D_COORDINATES else "Area"
+        self._log(
+            f"Space {label}: {space.area:.5g} | Space density: {space.density:.5g}",
+        )
+
     def _log_detail(self, msg: str) -> None:
         """Log per-trial/per-iteration detail, only shown when general.verbose."""
         if self.general_opts.verbose:
@@ -361,19 +371,11 @@ class TraceStage(
         TraceOutputs
             The results of the trace stage.
         """
-        logger.info(
-            "[TRACE] ========================================================"
-            "================",
-        )
-        logger.info("[TRACE] -> Calling TRACE to perform the footprint analysis.")
-        logger.info(
-            "[TRACE] ========================================================"
-            "================",
-        )
+        logger.info("[TRACE] Calling TRACE to perform the footprint analysis.")
 
         if TraceStage._uses_trace3(inputs.z, inputs.trace_options):
             logger.info(
-                "[TRACE]   -> TRACE3 will use true performance labels and "
+                "[TRACE] TRACE3 will use true performance labels and "
                 "experimental portfolio selections.",
             )
             experimental_selection = TraceStage._experimental_portfolio_indices(
@@ -397,8 +399,7 @@ class TraceStage(
 
         if inputs.trace_options.use_sim:
             logger.info(
-                "[TRACE]   -> TRACE will use PYTHIA's results to calculate the"
-                " footprints.",
+                "[TRACE] TRACE will use PYTHIA's results to calculate the footprints.",
             )
             return TraceStage.trace(
                 inputs.z,
@@ -412,8 +413,7 @@ class TraceStage(
                 inputs.executor,
             )
         logger.info(
-            "[TRACE]   -> TRACE will use experimental data to calculate the"
-            " footprints.",
+            "[TRACE] TRACE will use experimental data to calculate the footprints.",
         )
         experimental_selection = TraceStage._experimental_portfolio_indices(
             inputs.p,
@@ -569,16 +569,13 @@ class TraceStage(
         )
 
         # Calculate the space footprint (area and density)
-        self._log("  -> TRACE is calculating the space area and density.")
+        self._log("TRACE (legacy) is calculating the space area and density.")
         space = self.build(true_array)  # Build the footprint for the entire space
-        self._log(f"    -> Space area: {space.area} | Space density: {space.density}")
+        self._log_space(space)
 
         # Prepare to calculate footprints for each algorithm's
         # good and best performance
-        self._log(
-            "------------------------------------------------------------------------",
-        )
-        self._log("  -> TRACE is calculating the algorithm footprints.")
+        self._log("TRACE (legacy) is calculating the algorithm footprints.")
 
         # Calculate the good and best performance footprints for all algorithms
         # Determine the number of algorithms being analyzed
@@ -590,25 +587,20 @@ class TraceStage(
             self._remove_contradictions(best, n_algos)
         else:
             self._log(
-                "  -> TRACE is skipping contradiction removal (trace.contra=False).",
+                "TRACE (legacy) is skipping contradiction removal "
+                "(trace.contra=False).",
             )
 
         # Calculate the footprint for the beta threshold,
         # which is a stricter performance threshold
-        self._log(
-            "------------------------------------------------------------------------",
-        )
-        self._log("  -> TRACE is calculating the beta-footprint.")
+        self._log("TRACE (legacy) is calculating the beta-footprint.")
         hard = self.build(
             ~self.beta,
         )  # Build the footprint for instances not meeting the beta threshold
 
         # Prepare the summary table for all algorithms,
         # which includes various performance metrics
-        self._log(
-            "------------------------------------------------------------------------",
-        )
-        self._log("  -> TRACE is preparing the summary table.")
+        self._log("Preparing the summary table.")
 
         final_df = self._summary_table(
             good,
@@ -617,8 +609,10 @@ class TraceStage(
             space,
         )
         # Print the completed summary of the TRACE analysis
-        self._log("  -> TRACE has completed. Footprint analysis results:")
-        self._log(f"\n{final_df}")
+        self._log(
+            "TRACE (legacy) has completed. Footprint analysis results:"
+            f"\n\n{final_df.to_string()}",
+        )
 
         # Return the results as a TraceOut dataclass instance
         return TraceOutputs(
@@ -633,19 +627,22 @@ class TraceStage(
     def _trace3(self) -> TraceOutputs:
         """Run MATLAB's dimension-generic TRACE3 footprint algorithm."""
         self._validate_trace3_inputs()
+        measure = "volume" if self.z.shape[1] == TRACE_3D_COORDINATES else "area"
+        self._log(f"TRACE3 is calculating the space {measure} and density.")
         space = self._trace3_space_footprint()
+        self._log_space(space)
         self._trace3_space_area = space.area
 
-        self._log("  -> TRACE3 is calculating the algorithm footprints.")
+        self._log("TRACE3 is calculating the algorithm footprints.")
         if self.y_hat is None or self.pythia_skipped:
             self._log(
-                "  -> PYTHIA predictions are unavailable; TRACE3 will use true "
+                "PYTHIA predictions are unavailable; TRACE3 will use true "
                 "labels without a prediction filter.",
             )
         n_algorithms = self.y_bin.shape[1]
         good, best = self.compute_algorithm_qualities(n_algorithms)
 
-        self._log("  -> TRACE3 is calculating the beta-footprint.")
+        self._log("TRACE3 is calculating the beta-footprint.")
         hard = self._build_trace3(
             ~self.beta,
             None,
@@ -656,6 +653,10 @@ class TraceStage(
             best,
             self.algo_labels,
             space,
+        )
+        self._log(
+            f"TRACE3 has completed. Footprint analysis results:\n\n"
+            f"{summary.to_string()}",
         )
         return TraceOutputs(
             space,
@@ -1026,14 +1027,11 @@ class TraceStage(
         can skip this step entirely rather than branching around it inline.
         """
         self._log(
-            "------------------------------------------------------------------------",
-        )
-        self._log(
-            "  -> TRACE is detecting and removing contradictory"
-            " sections of the footprints.",
+            "TRACE (legacy) is detecting and removing contradictory footprint "
+            "sections.",
         )
         for i in range(n_algos):
-            self._log(f"  -> Base algorithm '{self.algo_labels[i]}'")
+            self._log(f"Base algorithm '{self.algo_labels[i]}'")
             start_base = (
                 time.time()
             )  # Track the start time for processing this base algorithm
@@ -1045,8 +1043,7 @@ class TraceStage(
 
             for j in range(i + 1, n_algos):
                 self._log_detail(
-                    f"      -> TRACE is comparing '"
-                    f"{self.algo_labels[i]}' with '{self.algo_labels[j]}'",
+                    f"Comparing '{self.algo_labels[i]}' with '{self.algo_labels[j]}'",
                 )
                 start_test = time.time()  # Track the start time for the comparison
 
@@ -1063,16 +1060,13 @@ class TraceStage(
 
                 # Print the elapsed time for the comparison
                 elapsed_test = time.time() - start_test
-                self._log_detail(
-                    f"      -> Test algorithm '{self.algo_labels[j]}' completed. "
-                    f"Elapsed time: {elapsed_test:.2f}s",
-                )
+                self._log_detail(f"Completed. Elapsed time: {elapsed_test:.2f}s")
 
             # Print the elapsed time for processing this base algorithm
             elapsed_base = time.time() - start_base
             self._log(
-                f"  -> Base algorithm '{self.algo_labels[i]}' completed. Elapsed time:"
-                f" {elapsed_base:.2f}s",
+                f"Base algorithm '{self.algo_labels[i]}' completed. "
+                f"Elapsed time: {elapsed_base:.2f}s",
             )
 
     def build(self, y_bin: NDArray[np.bool_]) -> Footprint:
@@ -1170,7 +1164,7 @@ class TraceStage(
             )
             if num_elements == 0:
                 self._log_detail(
-                    "        -> The contradicting area contains no instances; "
+                    "The contradicting area contains no instances; "
                     "leaving both footprints unchanged.",
                 )
                 break
@@ -1196,8 +1190,7 @@ class TraceStage(
             if purity_base > purity_test:
                 c_area = contradiction.area / test_polygon.area
                 self._log_detail(
-                    f"        -> {round(100 * c_area, 1)}% of the test footprint "
-                    "is contradictory.",
+                    f"{100 * c_area:.1f}% of the test footprint is contradictory.",
                 )
                 test_polygon = test_polygon.difference(contradiction)
                 if num_tries < max_tries:
@@ -1205,18 +1198,16 @@ class TraceStage(
             elif purity_test > purity_base:
                 c_area = contradiction.area / base_polygon.area
                 self._log_detail(
-                    f"        -> {round(100 * c_area, 1)}% of the base footprint "
-                    "is contradictory.",
+                    f"{100 * c_area:.1f}% of the base footprint is contradictory.",
                 )
                 base_polygon = base_polygon.difference(contradiction)
                 if num_tries < max_tries:
                     base_polygon = self.tight(base_polygon, y_base)
             else:
                 self._log_detail(
-                    "        -> Purity of the contradicting areas is equal for both "
-                    "footprints.",
+                    "Purity of the contradicting areas is equal for both footprints.",
                 )
-                self._log_detail("        -> Ignoring the contradicting area.")
+                self._log_detail("Ignoring the contradicting area.")
                 break
 
             if base_polygon.is_empty or test_polygon.is_empty:
@@ -1388,9 +1379,8 @@ class TraceStage(
             An instance of Footprint with default values.
         """
         self._log_detail(
-            "        -> There are not enough instances to calculate a footprint.",
+            "There are not enough instances to calculate a footprint.",
         )
-        self._log_detail("        -> The subset of instances used is too small.")
         z = getattr(self, "z", None)
         dimension = (
             z.shape[1]
@@ -1558,10 +1548,10 @@ class TraceStage(
             return self._process_algorithm_trace3(i)
 
         start_time = time.time()
-        self._log(f"    -> Good performance footprint for '{self.algo_labels[i]}'")
+        self._log(f"Good performance footprint for '{self.algo_labels[i]}'")
         good_performance = self.build(self.y_bin[:, i])
 
-        self._log(f"    -> Best performance footprint for '{self.algo_labels[i]}'")
+        self._log(f"Best performance footprint for '{self.algo_labels[i]}'")
         bool_array: NDArray[np.bool_] = np.array(
             [int(v) == i for v in self.p],
             dtype=np.bool_,
@@ -1570,7 +1560,7 @@ class TraceStage(
 
         elapsed_time = time.time() - start_time
         self._log(
-            f"    -> Algorithm '{self.algo_labels[i]}' completed. "
+            f"Algorithm '{self.algo_labels[i]}' completed. "
             f"Elapsed time: {elapsed_time:.2f}s",
         )
 
@@ -1581,15 +1571,22 @@ class TraceStage(
         prediction = (
             None if self.y_hat is None or self.pythia_skipped else self.y_hat[:, i]
         )
+        start_time = time.time()
+        self._log(f"Good performance footprint for '{self.algo_labels[i]}'")
         good = self._build_trace3(
             self.y_bin[:, i],
             prediction,
             self._trace3_space_area,
         )
+        self._log(f"Best performance footprint for '{self.algo_labels[i]}'")
         best = self._build_trace3(
             self.p == i,
             prediction,
             self._trace3_space_area,
+        )
+        self._log(
+            f"Algorithm '{self.algo_labels[i]}' completed. "
+            f"Elapsed time: {time.time() - start_time:.2f}s",
         )
         return i, good, best
 

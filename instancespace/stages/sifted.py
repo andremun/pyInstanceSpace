@@ -417,6 +417,8 @@ class SiftedStage(
             inputs.sifted_options,
             dims=inputs.pilot_options.dims,
         )
+        if effective_options.flag:
+            logger.info("[SIFTED] Calling SIFTED for automated feature selection.")
         return SiftedStage.sifted(
             x=inputs.x,
             y=inputs.y,
@@ -588,7 +590,7 @@ class SiftedStage(
         rng = np.random.default_rng(seed=seed)
 
         if not opts.flag:
-            self._log("-> Feature selection is disabled. Using all features.")
+            self._log("Feature selection is disabled. Using all features.")
             return self._finalize_output(
                 x,
                 np.arange(nfeats, dtype=np.intc),
@@ -607,10 +609,7 @@ class SiftedStage(
             )
 
         if nfeats <= SiftedStage.MIN_FEAT_REQUIRED:
-            self._log(
-                "-> There are 3 or less features to do selection. "
-                "Skipping feature selection.",
-            )
+            self._log("There are 3 or less features. Skipping feature selection.")
             return self._finalize_output(
                 x,
                 np.arange(nfeats, dtype=np.intc),
@@ -622,9 +621,12 @@ class SiftedStage(
                 data_dense,
             )
 
-        self._log("-> Selecting features based on correlation with performance.")
+        self._log("Selecting features based on correlation with performance.")
 
         x_aux, rho, pval, selvars = self.select_features_by_performance()
+        self._log(
+            f"Keeping {x_aux.shape[1]} out of {nfeats} features (correlation).",
+        )
 
         nfeats = x_aux.shape[1]
 
@@ -635,8 +637,8 @@ class SiftedStage(
 
         if nfeats <= SiftedStage.MIN_FEAT_REQUIRED:
             self._log(
-                "-> There are 3 or less features to do selection. "
-                "Skipping correlation clustering selection.",
+                "There are 3 or less features. Skipping correlation clustering "
+                "selection.",
             )
             return self._finalize_output(
                 x_aux,
@@ -651,8 +653,8 @@ class SiftedStage(
 
         if nfeats <= opts.k:
             self._log(
-                "-> There are less features than clusters. "
-                "Skipping correlation clustering selection.",
+                f"Fewer features than clusters ({nfeats} <= {opts.k}). Skipping "
+                "correlation clustering selection.",
             )
             return self._finalize_output(
                 x_aux,
@@ -665,11 +667,14 @@ class SiftedStage(
                 data_dense,
             )
 
-        self._log("-> Selecting features based on correlation clustering.")
+        self._log("Selecting features based on correlation clustering.")
 
         silhouette_scores, _ = self.evaluate_cluster(x_aux, rng)
 
+        self._log(f"Constructing {opts.k} clusters of features.")
         clust, _ = self.select_features_by_clustering(x_aux, rng)
+
+        self._log("Using a GA+LookUpTable to find an optimal combination.")
 
         x_aux, selvars = self._find_best_combination(x_aux, clust, selvars, rng)
 
@@ -699,7 +704,7 @@ class SiftedStage(
     ) -> SiftedOutput:
         """Build a SIFTED result and apply its optional post-selection filter."""
         by_density = apply_density and opts_selvars.density_flag
-        self._log_detail(f"Bydensity value is : {by_density}")
+        self._log_detail(f"Density-based filtering: {by_density}")
 
         if by_density and data_dense is not None:
             subset_index, _, _, _ = do_filter(
@@ -1063,7 +1068,7 @@ class SiftedStage(
 
         best_solution, best_solution_fitness, _ = ga_instance.best_solution()
 
-        self._log(f"Cost value of the GA algorithm is:  {best_solution_fitness}")
+        self._log_detail(f"Cost value of the GA: {best_solution_fitness}")
 
         # Decode the chromosome
         decoder = np.zeros(x_aux.shape[1], dtype=bool)
@@ -1076,8 +1081,8 @@ class SiftedStage(
         selected_x = self.x[:, decoded_selvars]
 
         self._log(
-            f"-> Keeping {selected_x.shape[1]} out of {x_aux.shape[1]}"
-            " features (clustering).",
+            f"Keeping {selected_x.shape[1]} out of {x_aux.shape[1]} features "
+            "(clustering).",
         )
 
         return selected_x, decoded_selvars
@@ -1145,8 +1150,8 @@ class SiftedStage(
 
         if max_k_silhoulette not in (self.opts.k, max_clusters):
             self._log_detail(
-                f"    Suggested k value {max_k_silhoulette} with silhoulette score of"
-                f" {silhouette_scores[max_k_silhoulette_index]:.4f}",
+                f"A suggested value of K is {max_k_silhoulette} (silhouette "
+                f"{silhouette_scores[max_k_silhoulette_index]:.2f}).",
             )
 
         # matlab returning numOfObservation, inspected K value, criterion values,

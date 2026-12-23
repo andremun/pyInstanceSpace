@@ -125,7 +125,7 @@ def filter_instance(
                 )
             elif filter_type == _FilterType.FTR_GOOD:
                 subset_index[j], is_visa[j] = (True, False) if db else (False, True)
-            elif filter_type == _FilterType.FTR_AP_GOOD:
+            else:  # _FilterType.FTR_AP_GOOD; the enum rejects any other value.
                 assert dy_i is not None
                 if db:
                     subset_index[j], is_visa[j] = (
@@ -133,8 +133,6 @@ def filter_instance(
                     )
                 else:
                     is_visa[j] = True
-            else:
-                print("Invalid flag!")
 
     return subset_index, is_dissimilar, is_visa
 
@@ -240,6 +238,6 @@ def do_filter(
     )
     uniformity = compute_uniformity(x, subset_index)
 
-    print(f"Uniformity of the instance subset: {uniformity:.4f}")
+    logger.info(f"[FILTER] Uniformity of the instance subset: {uniformity:.4g}")
 
     return subset_index, is_dissimilar, is_visa, uniformity
