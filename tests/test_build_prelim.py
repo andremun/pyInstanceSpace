@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 from numpy.typing import NDArray
 
 from instancespace.data.options import (
@@ -32,6 +33,7 @@ from instancespace.stages.prelim import (
     PrelimInput,
     PrelimStage,
     compute_binary_performance,
+    require_nonnegative_performance,
 )
 from tests.utils.option_creator import create_option
 
@@ -617,6 +619,45 @@ def test_prelim_zero_value_ties_are_detected() -> None:
     np.testing.assert_array_equal(repeated.p, result.p)
     assert alternate.p[0] == 1
     assert any("50" in m and "more than one best algorithm" in m for m in messages)
+
+
+@pytest.mark.parametrize("max_perf", [False, True])
+@pytest.mark.parametrize("abs_perf", [False, True])
+def test_negative_performance_is_rejected(max_perf: bool, abs_perf: bool) -> None:
+    """A negative best value would make the relative rule accept poor algorithms."""
+    options = PerformanceOptions(
+        max_perf=max_perf,
+        abs_perf=abs_perf,
+        epsilon=0.05,
+        beta_threshold=0.55,
+    )
+    y_raw = np.array([[-10.0, -9.0, 5.0], [2.0, 3.0, np.nan]])
+
+    with pytest.raises(ValueError, match=r"algorithms: 1, 2; instances: 1\."):
+        compute_binary_performance(y_raw, options, GeneralOptions.default())
+
+
+def test_negative_performance_error_names_and_limits_labels() -> None:
+    """The error names what to correct without printing every instance."""
+    y_raw = np.ones((15, 2))
+    y_raw[:12, 1] = -1.0
+
+    with pytest.raises(ValueError, match="nonnegative") as error:
+        require_nonnegative_performance(
+            y_raw,
+            ["fast", "robust"],
+            pd.Series([f"case{i}" for i in range(15)], index=range(100, 115)),
+        )
+
+    message = str(error.value)
+    assert "algorithms: robust;" in message
+    assert "case0, case1" in message
+    assert message.endswith("case9 and 2 more.")
+
+
+def test_zero_and_unobserved_performance_are_accepted() -> None:
+    """Zero is a valid outcome and NaN means that none was observed."""
+    require_nonnegative_performance(np.array([[0.0, -0.0, np.nan], [1.0, 2.0, 3.0]]))
 
 
 def test_prelim_options_copy_master_preprocessing_flag() -> None:

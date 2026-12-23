@@ -11,6 +11,7 @@ outlier detection and removal, and binary performance classification. These task
 guided by the options specified in the `InstanceSpaceOptions` object.
 """
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -42,6 +43,8 @@ from instancespace.utils.filter import do_filter
 # ISA:PRELIM:manyZeroBest).
 _MANY_ZERO_BEST_THRESHOLD = 0.05
 _OOD_CLIPPED_FRACTION_THRESHOLD = 0.05
+# Longest list of algorithms or instances printed in a validation error.
+_MAX_NAMES_IN_ERROR = 10
 
 
 def _log_many_zero_best_warning(y_best: NDArray[np.double], log_prefix: str) -> None:
@@ -93,6 +96,50 @@ class BinaryPerformance(NamedTuple):
     beta: NDArray[np.bool_]
 
 
+def require_nonnegative_performance(
+    y_raw: NDArray[np.double],
+    algo_labels: Sequence[str] | None = None,
+    inst_labels: Iterable[object] | None = None,
+) -> None:
+    """Reject negative raw performance, as MATLAB's PRELIM does.
+
+    The relative rule divides by the best value, so a negative best value makes
+    poor algorithms look good. The check applies to raw values only: processed
+    performance can be negative. ``NaN`` denotes an unobserved outcome and is
+    accepted here.
+
+    Parameters
+    ----------
+    y_raw : NDArray[np.double]
+        Raw performance, instances by algorithms.
+    algo_labels : Sequence[str] | None
+        Algorithm names for the error message. Column numbers are used if omitted.
+    inst_labels : Iterable[object] | None
+        Instance names for the error message. Row numbers are used if omitted.
+
+    Raises
+    ------
+    ValueError
+        If any observed value is negative.
+    """
+    negative = y_raw < 0
+    if not np.any(negative):
+        return
+
+    def describe(affected: NDArray[np.bool_], labels: Iterable[object] | None) -> str:
+        names = range(1, affected.size + 1) if labels is None else labels
+        found = [str(name) for name, bad in zip(names, affected, strict=True) if bad]
+        shown = ", ".join(found[:_MAX_NAMES_IN_ERROR])
+        extra = len(found) - _MAX_NAMES_IN_ERROR
+        return f"{shown} and {extra} more" if extra > 0 else shown
+
+    raise ValueError(
+        "Raw algorithm performance must be nonnegative. Negative values found for "
+        f"algorithms: {describe(np.any(negative, axis=0), algo_labels)}; "
+        f"instances: {describe(np.any(negative, axis=1), inst_labels)}.",
+    )
+
+
 def compute_binary_performance(
     y_raw: NDArray[np.double],
     perf_opts: PerformanceOptions,
@@ -111,7 +158,13 @@ def compute_binary_performance(
     training set) and `InstanceSpace.explore()`'s evaluation path (ground
     truth for a test set using the *trained* `PerformanceOptions`) - one
     implementation, not a second one written to match it by hand.
+
+    Raises
+    ------
+    ValueError
+        If any observed performance value is negative.
     """
+    require_nonnegative_performance(y_raw)
     logger.info(
         f"[{log_prefix}] -------------------------------------------------"
         "------------------------",
@@ -530,6 +583,11 @@ class PrelimStage(
         """Fit preprocessing on the portfolio with observed good instances."""
         if len(inputs.algo_labels) != inputs.y.shape[1]:
             raise ValueError("Algorithm labels must match PRELIM performance columns.")
+        require_nonnegative_performance(
+            inputs.y,
+            inputs.algo_labels,
+            inputs.inst_labels,
+        )
         performance = compute_binary_performance(
             inputs.y,
             PerformanceOptions(

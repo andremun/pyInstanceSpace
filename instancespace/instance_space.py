@@ -67,6 +67,7 @@ from instancespace.stages.prelim import (
     PrelimPredictInput,
     PrelimStage,
     compute_binary_performance,
+    require_nonnegative_performance,
 )
 from instancespace.stages.preprocessing import (
     PreprocessingStage,
@@ -767,6 +768,7 @@ class InstanceSpace:
             If build() has not been called before explore().
         ValueError
             If the test_metadata features are not the same as the training features.
+            Also if an observed algorithm performance value is negative.
             Also if the trained and explored projection dimensions are different.
         """
         # Run every inference stage, then assemble the result from each stage's output
@@ -862,6 +864,7 @@ class InstanceSpace:
             If build() has not been called before explore().
         ValueError
             If the test_metadata features are not the same as the training features.
+            Also if an observed algorithm performance value is negative.
             :meth:`TraceStage.predict` checks for a TRACE/projection dimension
             mismatch. This check occurs only when the lazy iterator gets to TRACE,
             after the iterator yields PYTHIA. This order is intentional.
@@ -932,6 +935,7 @@ class InstanceSpace:
             If build() has not been called.
         ValueError
             If the test metadata features are not the same as the training features.
+            Also if an observed algorithm performance value is negative.
         """
         self._require_model()
         validate_viable_dimensions(
@@ -939,6 +943,11 @@ class InstanceSpace:
             metadata.algorithms,
             require_algorithms=False,
             context="Explore metadata",
+        )
+        require_nonnegative_performance(
+            metadata.algorithms,
+            metadata.algorithm_names,
+            metadata.instance_labels,
         )
 
         training_features = set(self._fitted_preprocessing_features())

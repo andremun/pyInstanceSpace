@@ -5,7 +5,19 @@
 - Require Pillow 13.0.0 or later and update the lockfile from 12.3.0 to
   13.0.0 to address image decoding, memory safety and Ghostscript advisories.
   This minimum also applies to fresh package installations.
-- Compatibility: Additive. ISA algorithms, numerical dependency series,
+- **Behavior-changing:** negative algorithm performance raises `ValueError` in
+  training and in exploration, naming the algorithms and instances. The relative
+  threshold divides by the best value, so a negative best value could label the
+  worst algorithm as good. MATLAB already rejects these values. Only data with
+  negative performance is affected; correct placeholder values or use a
+  nonnegative measure, then rebuild any model trained on such data. Algorithms excluded by
+  `selvars.algos` are not checked in training (#377).
+- **Behavior-changing:** `run_stage()` gives a rerun stage its original inputs.
+  Previously, rerunning PRELIM or SIFTED processed that stage's own output, so a
+  second PRELIM run normalized already normalized data and could change the
+  good/bad labels. `build()`, `run_iter()` and `run_until_stage()` were not
+  affected. Rebuild models finished after rerunning either stage (#377).
+- Other changes in this release are additive: numerical dependency series,
   public interfaces and persisted schemas remain unchanged.
 
 ## 0.4.1 — release preparation

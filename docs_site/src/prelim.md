@@ -27,6 +27,8 @@ For a nonnegative raw outcome `y` and best outcome `best`:
 | Relative, minimize | `y / best - 1 <= epsilon` |
 | Relative, maximize | `1 - y / best <= epsilon` |
 
+A negative observed outcome raises `ValueError`, because the relative rule is not meaningful when the best value is negative. The error names the algorithms and instances. The same check applies to outcomes supplied for exploration.
+
 The relative calculation substitutes machine epsilon for exact zeros. This finite surrogate is unit-sensitive; consider an absolute threshold when zero-best values are common. An instance is beta-easy only when its good-algorithm count is strictly greater than `beta_threshold * n_algorithms`.
 
 ## Parameters

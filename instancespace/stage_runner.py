@@ -228,6 +228,7 @@ class StageRunner:
         # schedule
         if stage_schedule_index != self._current_schedule_item:
             self._rollback_to_schedule_index(stage_schedule_index)
+            self._restore_overwritten_inputs(stage, stage_schedule_index)
 
         available_arguments = self._available_arguments.copy()
         available_arguments.update(additional_arguments)
@@ -366,6 +367,21 @@ class StageRunner:
 
             for stage in schedule_element:
                 available_arguments |= output_arguments[stage]
+
+    def _restore_overwritten_inputs(self, stage: StageClass, index: int) -> None:
+        """Give a rerun stage the inputs it had the first time.
+
+        Snapshots hold the state after each wave, and a stage can overwrite its
+        own inputs: PRELIM and SIFTED replace `x` and `y`. Without this step a
+        rerun would process its own output. Only the names this stage produces
+        are restored, so the results of its siblings in the wave are kept.
+        """
+        if index == 0:
+            return
+        before = self._schedule_output_data[index - 1]
+        for name in stage._outputs().__annotations__:  # noqa: SLF001
+            if name in before:
+                self._available_arguments[name] = before[name]
 
     def _rollback_to_schedule_index(
         self,
