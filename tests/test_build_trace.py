@@ -551,6 +551,33 @@ def test_contra_unequal_purity_refines_the_weaker_footprint() -> None:
     assert refined_test.area < test.area
     assert refined_base.polygon.intersection(refined_test.polygon).is_empty
 
+    # The weaker footprint is trimmed the same way when it is the base.
+    swapped_base, swapped_test = trace.contra(test, base, y_test, y_base)
+
+    assert isinstance(swapped_base.polygon, Polygon | MultiPolygon)
+    assert isinstance(swapped_test.polygon, Polygon | MultiPolygon)
+    assert swapped_base.polygon.equals(refined_test.polygon)
+    assert swapped_test.polygon.equals(refined_base.polygon)
+
+
+def test_contra_keeps_both_footprints_when_purity_is_equal() -> None:
+    """Equal evidence assigns the contradicting area to neither algorithm."""
+    z = np.array([[1.2, 1.0], [1.8, 1.0]], dtype=np.double)
+    y_base = np.array([True, False], dtype=np.bool_)
+    y_test = np.array([False, True], dtype=np.bool_)
+    trace = _trace_for_geometry(z)
+    base_polygon = Polygon([(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)])
+    test_polygon = Polygon([(1.0, 0.0), (3.0, 0.0), (3.0, 2.0), (1.0, 2.0)])
+    base = Footprint.from_polygon(base_polygon, z, y_base)
+    test = Footprint.from_polygon(test_polygon, z, y_test)
+
+    refined_base, refined_test = trace.contra(base, test, y_base, y_test)
+
+    assert isinstance(refined_base.polygon, Polygon | MultiPolygon)
+    assert isinstance(refined_test.polygon, Polygon | MultiPolygon)
+    assert refined_base.polygon.equals(base_polygon)
+    assert refined_test.polygon.equals(test_polygon)
+
 
 def test_fit_poly_removes_triangles_without_supporting_instances() -> None:
     """A triangle containing no observed instance is removed like MATLAB TRACE."""
